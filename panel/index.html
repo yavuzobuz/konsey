@@ -3154,13 +3154,15 @@ $("#shbModSec")?.addEventListener("change", () => sohbetSayfaCiz());
 function shbYanitHtml(tur) {
   const simdi = son?.simdi || Date.now() / 1000;
   const gecen = sure((aktifMi(tur) ? simdi : (tur.bitis || tur.guncel || tur.basla)) - tur.basla);
-  const segler = [{kMetin: shbKullaniciMetni(tur.gorev), zaman: zamanKisa(tur.basla, simdi).ana, gorseller: tur.gorseller || [], olaylar: []}];
+  // Konuşmanın başı pencere dışında kaldıysa (olaylar_kesik) ilk mesajı gelişigüzel ilk cevapla eşleştirme.
+  const segler = [{kMetin: tur.olaylar_kesik ? "(Konuşmanın önceki kısmı gösterilmiyor)" : shbKullaniciMetni(tur.gorev), zaman: zamanKisa(tur.basla, simdi).ana, gorseller: tur.gorseller || [], olaylar: []}];
   for (const o of (tur.olaylar || [])) {
     if (o?.metin && /^kullanıcı:\s*/i.test(o.metin)) {
       const um = o.metin.replace(/^kullanıcı:\s*/i, "").trim();
-      const ilk = segler.length === 1 && !segler[0].olaylar.some(x => x.tur === "dedi")
+      const ilk = !tur.olaylar_kesik && segler.length === 1 && !segler[0].olaylar.some(x => x.tur === "dedi")
         && (segler[0].kMetin.startsWith(um.slice(0, 80)) || um.startsWith(segler[0].kMetin.slice(0, 80)));
-      if (!ilk && um) {
+      if (ilk) continue;  // ilk mesaj zaten balonda; adımlarda "kullanıcı: …" tekrarı olmasın
+      if (um) {
         segler.push({kMetin: um, zaman: o.ts || zamanKisa(tur.guncel || simdi, simdi).ana, gorseller: [], olaylar: []});
         continue;
       }
@@ -3170,6 +3172,9 @@ function shbYanitHtml(tur) {
 
   const tum = [...(son?.uyeler || []), ...(son?.oturumlar || [])];
   const altlar = (tur.alt || []).map(id => tum.find(x => x.id === id)).filter(Boolean);
+  const altCalisan = altlar.filter(aktifMi).length;
+  // Claude Desktop düzeni: alt görevler cevabın altında ayrı satır değil, katlanmış "adımlar" grubunun içinde.
+  const altOz = altlar.length ? ` · ${altlar.length} alt görev${altCalisan ? ` (${altCalisan} çalışıyor)` : ""}` : "";
   const altHtml = altlar.length
     ? `<div class="shbAltIsSatir"><span>Alt görevler:</span>${altlar.map(a => `<button type="button" data-shb-ac="${esc(a.id)}">${esc(a.uye)} · ${esc(durumEtiket(a.durum))}</button>`).join("")}</div>`
     : "";
@@ -3181,11 +3186,22 @@ function shbYanitHtml(tur) {
       : "";
     const kullaniciBalon = `<div class="shbKullaniciSatir"><div><div class="shbBalonKullanici">${esc(seg.kMetin || "(Dosya eki gönderildi)")}</div>${ekGorsel}<div class="shbBalonMeta"><span>${esc(seg.zaman)}</span><span>${esc(tur.arac || "")}${tur.model ? ":" + esc(tur.model) : ""}</span></div></div></div>`;
 
+    // Cevap = bu mesajın son araç/bildirimden sonraki metni. Önceki ara cümleler ("şunu araştırıyorum", "başlattım") adımlara girer.
+    let sinir = -1;
+    seg.olaylar.forEach((o, i) => { if (o.tur === "yapti" || o.tur === "sonuc" || o.tur === "hata" || o.tur === "sistem") sinir = i; });
+    const dediler = seg.olaylar.filter(o => o.tur === "dedi");
+    let cevapOlaylari = seg.olaylar.filter((o, i) => o.tur === "dedi" && i > sinir);
+    // Bitmiş mesajın sonunda metin yoksa (ör. araçla bitti) en son söyleneni göster; çalışırken boş bırak (yükleniyor göstergesi çıkar).
+    if (!cevapOlaylari.length && dediler.length && !(sonSeg && aktifMi(tur))) cevapOlaylari = [dediler.at(-1)];
+    const cevapKume = new Set(cevapOlaylari);
+    const segCevapMetni = cevapOlaylari.map(o => o.metin).filter(Boolean).join("\n\n");
+    const adimOlaylari = seg.olaylar.filter(o => !cevapKume.has(o));
+    const altBurada = sonSeg && altlar.length > 0;
     const adimOzet = (sonSeg && aktifMi(tur))
-      ? `Çalışıyor… (${seg.olaylar.length} adım · ${gecen})`
-      : `İşlem adımlarını gör (${seg.olaylar.length} adım${sonSeg ? " · " + gecen : ""})`;
-    const adimlarHtml = seg.olaylar.length
-      ? `<details class="shbAdimlar"${sonSeg && aktifMi(tur) && !tur.cikti ? " open" : ""}><summary>${esc(adimOzet)}</summary><div class="shbAdimIc">${seg.olaylar.map((o, idx) => olayHtml(o, idx)).join("")}</div></details>`
+      ? `Çalışıyor… (${adimOlaylari.length} adım · ${gecen}${altBurada ? altOz : ""})`
+      : `İşlem adımlarını gör (${adimOlaylari.length} adım${sonSeg ? " · " + gecen : ""}${altBurada ? altOz : ""})`;
+    const adimlarHtml = (adimOlaylari.length || altBurada)
+      ? `<details class="shbAdimlar"${(sonSeg && aktifMi(tur) && !tur.cikti) || (altBurada && altCalisan) ? " open" : ""}><summary>${esc(adimOzet)}</summary><div class="shbAdimIc">${altBurada ? altHtml : ""}${adimOlaylari.map(o => olayHtml(o, (tur.olaylar || []).indexOf(o))).join("")}</div></details>`
       : "";
 
     const ciktiGorselleri = seg.olaylar.filter(o => o.tur === "gorsel" && o.url);
@@ -3193,10 +3209,10 @@ function shbYanitHtml(tur) {
       ? `<div class="sohbetGorselGaleri">${ciktiGorselleri.map(o => gorselKartHtml(o.url, o.metin || "Görsel")).join("")}</div>`
       : "";
 
-    const segDediler = seg.olaylar.filter(o => o.tur === "dedi").map(o => o.metin).filter(Boolean).join("\n\n");
+    // Günlük kartlarında (codex/agy) "dedi" olayı yok: orada eski davranış (kayıt metni) sürer.
     const hamCikti = sonSeg
-      ? (tur.cikti && (!aktifMi(tur) || segler.length === 1) ? tur.cikti : (segDediler || (segler.length === 1 ? kayitMetniAl(tur) : "")))
-      : segDediler;
+      ? (tur.cikti && (!aktifMi(tur) || segler.length === 1) ? tur.cikti : (segCevapMetni || (!dediler.length && segler.length === 1 ? kayitMetniAl(tur) : "")))
+      : segCevapMetni;
 
     let icerikHtml = "";
     if (hamCikti && metinBelgesiMi(hamCikti)) {
@@ -3223,7 +3239,7 @@ function shbYanitHtml(tur) {
         </div>`
       : "";
 
-    return `<div class="shbTur">${kullaniciBalon}<div class="shbBalonAsistan">${adimlarHtml}${icerikHtml}${logGorselHtml}${aksiyonHtml}${sonSeg ? altHtml : ""}</div></div>`;
+    return `<div class="shbTur">${kullaniciBalon}<div class="shbBalonAsistan">${adimlarHtml}${icerikHtml}${logGorselHtml}${aksiyonHtml}</div></div>`;
   }).join("");
 }
 

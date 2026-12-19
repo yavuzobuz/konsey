@@ -266,8 +266,37 @@ def _log_olaylar(log, limit=120):
     return sonuc
 
 
+def _kullanici_olay(d, ts):
+    """Transkriptteki GERÇEK kullanıcı mesajını 'kullanıcı: …' olayı yapar (sohbet sayfası turları buna göre böler).
+    Arka plan bildirimi 'sistem' ayırıcısı olur (cevap = son araç/bildirimden sonraki metin); meta/sistem ekleri atlanır."""
+    if d.get("isMeta"):
+        return None
+    c = (d.get("message") or {}).get("content")
+    if isinstance(c, str):
+        parcalar = [c]
+    elif isinstance(c, list):
+        parcalar = [b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text"]
+    else:
+        return None
+    metin = "\n".join(p for p in parcalar if isinstance(p, str)).strip()
+    if not metin or metin.startswith("[Request interrupted"):
+        return None
+    if re.search(r"<task-notification|\[SYSTEM NOTIFICATION", metin[:600]):
+        return {"ts": ts, "tur": "sistem", "metin": "arka plan bildirimi"}
+    m = re.match(r"The user sent a new message while you were working:\s*(.*?)(?:\n\s*\n(?:IMPORTANT|This is how)|\Z)", metin, re.S)
+    if m:
+        metin = m.group(1).strip()
+    elif "<command-name>" in metin:
+        ad = re.search(r"<command-name>(.*?)</command-name>", metin, re.S)
+        arg = re.search(r"<command-args>(.*?)</command-args>", metin, re.S)
+        metin = f"{ad.group(1).strip()} {arg.group(1).strip() if arg else ''}".strip()
+    elif metin.startswith("<"):
+        return None
+    return {"ts": ts, "tur": "kullanici", "metin": "kullanıcı: " + kisalt(metin, 4000)} if metin else None
+
+
 def olaylar(satirlar, son=80):
-    """Claude transcript satırlarından 'dedi / yaptı / sonuç / görsel' olayları çıkarır."""
+    """Claude transcript satırlarından 'kullanıcı / dedi / yaptı / sonuç / görsel' olayları çıkarır."""
     cikti = []
     for l in satirlar:
         try:
@@ -276,7 +305,10 @@ def olaylar(satirlar, son=80):
             continue
         c = (d.get("message") or {}).get("content")
         ts = d.get("timestamp", "")[11:19]
+        ko = _kullanici_olay(d, ts) if d.get("type") == "user" else None  # araç sonuçları önceki turun parçası: mesaj satırın sonunda eklenir
         if not isinstance(c, list) or d.get("type") not in ("user", "assistant"):
+            if ko:
+                cikti.append(ko)
             continue
         for b in c:
             if not isinstance(b, dict):
@@ -309,6 +341,8 @@ def olaylar(satirlar, son=80):
                     r = " ".join(x.get("text", "") for x in r if isinstance(x, dict))
                 if r is not None and str(r).strip():
                     cikti.append({"ts": ts, "tur": "hata" if b.get("is_error") else "sonuc", "metin": kisalt(r, 200)})
+        if ko:
+            cikti.append(ko)
     return cikti[-son:]
 
 
@@ -781,7 +815,9 @@ def oturumlar(uyeler):
         basla = b["basla"] if b else (ilk_ts or os.path.getctime(jp))
         if basla > guncel:
             basla = guncel
-        ev = olaylar(satirlar, 60) if jp else []
+        ev_tum = olaylar(satirlar, 100_000) if jp else []
+        ev = ev_tum[-100:]
+        kesik = len(ev_tum) > len(ev)  # pencere konuşmanın başını kesti: arayüz ilk mesajı ilk cevapla eşleştirmesin
         jsonl_ev = bool(ev)
         if not ev and b:
             lp = KOK / f"baslatilan-{sid}.log"
@@ -789,7 +825,8 @@ def oturumlar(uyeler):
             ev = [{"ts": "", "tur": "hata" if durum == "hata" else "log", "metin": s[:500]} for s in log_satirlar]
         if canli:  # onay istekleri/kararları ve süreç olayları jsonl'da yok: günlükten eklenir
             lp = KOK / f"baslatilan-{sid}.log"
-            ev += [{"ts": "", "tur": "log", "metin": s[:500]} for s in [x for x in kuyruk(lp, 60_000) if x.strip()][-8:]] if lp.exists() and jsonl_ev else []
+            # "kullanıcı:" satırları döküm olaylarında zaten var; günlükten de eklenirse sohbet sayfası aynı mesajı iki tur sayar
+            ev += [{"ts": "", "tur": "log", "metin": s[:500]} for s in [x for x in kuyruk(lp, 60_000) if x.strip() and not x.startswith("kullanıcı:")][-8:]] if lp.exists() and jsonl_ev else []
             if yarida:
                 ev.append({"ts": "", "tur": "log", "metin": "(canlı Claude oturumu yarıda kaldı: panel yeniden başladı ya da süreç kapandı; sohbet kutusundan yazarsan --resume ile sürer)"})
         if b and b.get("uyari"):
@@ -800,6 +837,8 @@ def oturumlar(uyeler):
                  "basla": basla, "guncel": guncel, "durum": durum,
                  "gorev": b["gorev"] if b else gorev_jp,
                  "olaylar": ev or [{"ts": "", "tur": "log", "metin": "başlatılıyor…"}]}
+        if kesik:
+            kayit["olaylar_kesik"] = True
         if canli:
             kayit.update(canli=True, onay_bekleyen=(b.get("onay_bekleyen") or []) if durum == "bekliyor" else [])
         if b and b.get("bitis"):
@@ -6027,8 +6066,23 @@ def test():
         "bozuk satır",
     ]
     o = olaylar(satirlar)
-    assert [x["tur"] for x in o] == ["yapti", "dedi", "sonuc", "hata"], o
-    assert o[0]["metin"] == "Bash: ls" and o[0]["ts"] == "17:31:41" and o[2]["metin"] == "a.txt"
+    assert [x["tur"] for x in o] == ["kullanici", "yapti", "dedi", "sonuc", "hata"], o
+    assert o[0]["metin"] == "kullanıcı: görev"
+    assert o[1]["metin"] == "Bash: ls" and o[1]["ts"] == "17:31:41" and o[3]["metin"] == "a.txt"
+    # kullanıcı olayları: gerçek mesaj, komut, ara mesaj, arka plan bildirimi (ayırıcı); meta/sistem eki/yarıda kesme atlanır
+    ku = lambda c, **ek: json.dumps({"type": "user", "message": {"content": c}, **ek})
+    o = olaylar([
+        ku("ilk soru"),
+        ku("<command-message>konsey</command-message>\n<command-name>/konsey</command-name>\n<command-args>şunu yap</command-args>"),
+        ku("Base directory for this skill: x", isMeta=True),
+        ku("<system-reminder>\nuyarı\n</system-reminder>"),
+        ku("[Request interrupted by user]"),
+        ku([{"type": "text", "text": "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\n<task-notification>x</task-notification>\n</system-reminder>"}]),
+        ku([{"type": "tool_result", "content": "a"}, {"type": "text", "text": "The user sent a new message while you were working:\nara mesaj\n\nThis is how Claude Code surfaces messages"}]),
+    ])
+    assert [(x["tur"], x["metin"]) for x in o] == [
+        ("kullanici", "kullanıcı: ilk soru"), ("kullanici", "kullanıcı: /konsey şunu yap"), ("sistem", "arka plan bildirimi"),
+        ("sonuc", "a"), ("kullanici", "kullanıcı: ara mesaj")], o
     iyi = json.loads(Path(__file__).with_name("takim.varsayilan.json").read_text(encoding="utf-8"))
     takim_dogrula(iyi)
     takim_dogrula({"aktif": "t", "takimlar": {"t": {"uyeler": [
