@@ -2276,10 +2276,11 @@ function metinBelgesiMi(ham) {
   if (kodSatir / satirlar.length > 0.35) return false;
   return /[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(duz);
 }
-function belgeKartHtml(anahtar, metin, _etiket) {
+function belgeKartHtml(anahtar, metin, _etiket, kisaltmaVar = true) {
   belgeHamMetin.set(anahtar, metin);
   const kagit = belgeKagitGenel, ham = belgeHamMod.has(anahtar);
-  const uzun = metin.length > 900 || metin.split(/\r?\n/).length > 14;
+  // kisaltmaVar=false (sohbet alanı): uzun cevap kesilmez, "•••" ve "▲ Daralt" düğmeleri çıkmaz.
+  const uzun = kisaltmaVar && (metin.length > 900 || metin.split(/\r?\n/).length > 14);
   const kisalt = uzun && !belgeAcik.has(anahtar);
   const icerik = belgeDuzenlenen.has(anahtar) ? belgeDuzenlenen.get(anahtar) : markdownToHtml(metin);
   return `<div class="belgeKart${kagit ? " kagit" : ""}${kisalt ? " kisaltilmis" : ""}" data-belge-anahtar="${esc(anahtar)}" data-belge-uzun="${uzun ? "1" : "0"}">
@@ -3216,7 +3217,7 @@ function shbYanitHtml(tur) {
 
     let icerikHtml = "";
     if (hamCikti && metinBelgesiMi(hamCikti)) {
-      icerikHtml = belgeKartHtml(`shb:${tur.id}:${si}`, hamCikti, "Yanıt");
+      icerikHtml = belgeKartHtml(`shb:${tur.id}:${si}`, hamCikti, "Yanıt", false);
       if (sonSeg && aktifMi(tur)) {
         icerikHtml += `<div class="shbYukleKutu ince" role="status" aria-live="polite"><canvas class="shbMatrixCanvas" aria-hidden="true"></canvas><span class="shbYukleYazi">İŞLEM YAPILIYOR…</span></div>`;
       }
