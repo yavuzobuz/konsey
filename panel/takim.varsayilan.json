@@ -1,0 +1,15 @@
+{
+ "aktif": "varsayilan",
+ "takimlar": {
+  "varsayilan": {"uyeler": [
+   {"ad": "sonnet", "rol": "ana", "arac": "claude", "model": "sonnet", "acik": true},
+   {"ad": "opus", "rol": "danisman", "arac": "claude", "model": "opus", "acik": true},
+   {"ad": "codex", "rol": "yan", "arac": "codex", "model": "gpt-6.2-sol", "acik": true},
+   {"ad": "agy", "rol": "yan", "arac": "agy", "model": "gemini-4-neon-high", "acik": true}
+  ]},
+  "yalniz-claude": {"uyeler": [
+   {"ad": "sonnet", "rol": "ana", "arac": "claude", "model": "sonnet", "acik": true},
+   {"ad": "opus", "rol": "danisman", "arac": "claude", "model": "opus", "acik": true}
+  ]}
+ }
+}

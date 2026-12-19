@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="konsey-token" content="__KONSEY_TOKEN__">
+<title>Konsey · İlk Kurulum</title>
+<link rel="icon" type="image/png" href="/ikon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --g:#00ff66; --g2:#00b347; --g3:#0a3d1f; --w:#d6ffe4; --r:#ff4d4d; --y:#e6ff4d; --m:#a0287a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; background:#000; color:var(--g); font:14px/1.5 "Cascadia Mono",Consolas,"Courier New",monospace; }
+  main { max-width:860px; margin:0 auto; padding:24px 18px 60px; }
+  h1 { font-size:20px; letter-spacing:4px; text-shadow:0 0 8px var(--g); margin:0 0 4px; display:flex; gap:12px; align-items:center; }
+  h1 img { width:40px; height:40px; }
+  h2 { font-size:12px; letter-spacing:3px; color:var(--g2); margin:28px 0 8px; }
+  p, li { color:var(--w); }
+  .kutu { border:1px solid var(--g3); background:rgba(0,12,4,.85); padding:4px 12px; }
+  .madde { display:grid; grid-template-columns:28px 1fr; gap:4px 8px; padding:9px 0; border-bottom:1px dashed var(--g3); }
+  .madde:last-child { border-bottom:none; }
+  .ik { font-size:16px; text-align:center; }
+  .tamam .ik { color:var(--g); } .uyari .ik { color:var(--y); } .eksik .ik { color:var(--r); }
+  .ad { color:var(--w); } .ad small { color:var(--g2); margin-left:6px; }
+  .detay { grid-column:2; color:var(--g2); font-size:12px; word-break:break-all; }
+  .nasil { grid-column:2; color:var(--y); font-size:12px; }
+  .nasil code, li code { background:#021409; border:1px solid var(--g3); padding:0 4px; color:var(--g); }
+  button, a.dugme { background:#000; color:var(--g); border:1px solid var(--g2); font:inherit; padding:6px 12px; cursor:pointer; text-decoration:none; display:inline-block; }
+  button:hover, a.dugme:hover, button:focus-visible { background:var(--g); color:#000; outline:none; }
+  button:disabled { opacity:.5; cursor:wait; }
+  button.ana { border-color:var(--g); box-shadow:0 0 10px rgba(0,255,102,.3); }
+  button.kirmizi { border-color:var(--r); color:var(--r); } button.kirmizi:hover { background:var(--r); color:#000; }
+  button.uyariBtn { border-color:var(--y); color:var(--y); box-shadow:0 0 8px rgba(230,255,77,.25); }
+  button.uyariBtn:hover { background:var(--y); color:#000; }
+  .bagMadde { display:grid; grid-template-columns:22px 24px 1fr auto; gap:4px 8px; padding:10px 0; border-bottom:1px dashed var(--g3); align-items:start; }
+  .bagMadde:last-child { border-bottom:none; }
+  .bagSag { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; align-items:center; }
+  .neden { grid-column:2; font-size:12px; color:var(--w); opacity:.85; }
+  .bagMadde .neden { grid-column:3 / 5; }
+  .nedenTablo { display:grid; grid-template-columns:minmax(150px,210px) 1fr; gap:0; }
+  .nedenTablo > div { padding:8px 10px; border-bottom:1px dashed var(--g3); }
+  .nedenTablo > div:nth-last-child(-n+2) { border-bottom:none; }
+  .nedenTablo .k { color:var(--w); } .nedenTablo .k small { display:block; color:var(--g2); }
+  .nedenTablo .v { color:var(--w); opacity:.9; font-size:13px; } .nedenTablo .v em { color:var(--y); font-style:normal; }
+  @media (max-width:640px){ .nedenTablo { grid-template-columns:1fr; } }
+  .rozet { display:inline-block; font-size:11px; padding:1px 6px; border:1px solid var(--g3); margin-left:6px; }
+  .rozet.hazir { border-color:var(--g2); color:var(--g); }
+  .rozet.kuruluyor { border-color:#d466b0; color:#ffd6f0; background:#3b1030; }
+  .rozet.giris_bekliyor { border-color:var(--y); color:var(--y); }
+  .rozet.eksik,.rozet.hata { border-color:var(--r); color:var(--r); }
+  .bagAlt { grid-column:3 / 5; font-size:12px; color:var(--g2); word-break:break-word; }
+  .bagLog { margin:8px 0 0; padding:8px; background:#020b04; border:1px solid var(--g3); color:var(--w); font-size:11px; max-height:190px; overflow:auto; white-space:pre-wrap; }
+  .satir { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; align-items:center; }
+  #durum, #otoDurum { color:var(--g2); font-size:12px; }
+  ol { padding-left:22px; } li { margin:6px 0; }
+  .hazir { color:var(--g); text-shadow:0 0 8px var(--g); }
+  /* Eylem simgeleri */
+  [data-ikon]::before {
+    content:var(--konsey-ikon);
+    content:var(--konsey-ikon) / "";
+    font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";
+    font-size:1.1em;
+    font-style:normal;
+    font-weight:400;
+    display:inline-block;
+    width:1em;
+    line-height:1;
+    margin-inline-end:.42em;
+    text-align:center;
+    vertical-align:-.07em;
+  }
+  [data-tek-ikon]::before { margin-inline-end:0; }
+  [data-ikon="durdur"] { --konsey-ikon:"\e71a"; }
+  [data-ikon="giris"] { --konsey-ikon:"\e8d7"; }
+  [data-ikon="yenile"] { --konsey-ikon:"\e72c"; }
+  [data-ikon="indir"] { --konsey-ikon:"\e896"; }
+  [data-ikon="klasor"] { --konsey-ikon:"\e8b7"; }
+</style>
+</head>
+<body>
+<main>
+  <h1><img src="/ikon.png" alt="">Konsey · İlk Kurulum</h1>
+  <p>Konsey, hukuk bürosu iş akışlarınızda birden çok yapay zekâ asistanını birlikte veya tek başına çalıştırıp dilekçe, dosya analizi ve e-posta/takvim işlemlerinizi yönetmenizi sağlar. Gerekli araçların durumunu aşağıdan kontrol edebilirsiniz.</p>
+
+  <h2>Neye ne gerekli, neden?</h2>
+  <p style="margin:0 0 8px;font-size:13px">Konsey'i <b>iki şekilde</b> kullanabilirsiniz; ikisi için de hepsini kurmanız gerekmez:</p>
+  <ul style="margin:0 0 10px;font-size:13px">
+    <li><b>Tek asistan:</b> yalnızca bir yapay zekâ asistanı (Claude, Codex, Agy veya OpenCode'dan <u>biri</u>) kurup <b>Tek Asistan</b> sekmesinden doğrudan görev verirsiniz. Başka hiçbir şey gerekmez.</li>
+    <li><b>Ekip (konsey):</b> birden çok asistan birlikte çalışır. Üyeleri, her üyenin aracını, modelini ve rolünü (ana işçi, danışman, denetçi…) <b>siz belirlersiniz</b> (Ekip ve Model Ayarları); ekibi dilediğiniz gibi kurabilirsiniz. Şu an ekibi yöneten kontrolcü Claude Code'dur; ekip modu için Claude kurulu olmalıdır.</li>
+  </ul>
+  <p style="margin:0 0 8px;font-size:13px">Aşağıda her parçanın ne işe yaradığını, olmazsa ne olacağını görebilirsiniz. Yalnızca <b>gerekli</b> işaretliler olmadan panel çalışmaz; diğerlerini atlayabilirsiniz.</p>
+  <div class="kutu nedenTablo" id="nedenTablo"></div>
+
+  <h2>Gerekli Programlar ve Hesap Girişleri</h2>
+  <div class="satir" style="margin-top:4px">
+    <label style="color:var(--w)"><input type="checkbox" id="otoKurCheck" checked> Açılışta eksik seçili araçları otomatik indir ve kur</label>
+  </div>
+  <div class="kutu" id="bagListe"><div class="madde"><span class="ik">…</span><span class="ad">Sistem bileşenleri taranıyor…</span></div></div>
+  <div class="satir">
+    <button class="ana" id="otoKurBtn" data-ikon="indir">Eksikleri Şimdi Kur</button>
+    <button class="kirmizi" id="otoDurdurBtn" hidden data-ikon="durdur">Kurulumu Durdur</button>
+    <button id="otoTaraBtn" data-ikon="yenile">Yeniden Tara</button>
+    <span id="otoDurum"></span>
+  </div>
+  <details id="otoLogKutu" style="margin-bottom:14px">
+    <summary style="cursor:pointer;color:var(--g2);font-size:12.5px">Kurulum günlüğünü göster</summary>
+    <pre class="bagLog" id="otoLog">Henüz kurulum kaydı yok.</pre>
+  </details>
+
+  <h2>Sistem Kontrolü</h2>
+  <div class="kutu" id="liste"><div class="madde"><span class="ik">…</span><span class="ad">Kontrol ediliyor (birkaç saniye sürebilir)</span></div></div>
+  <div class="satir">
+    <button id="yenile" data-ikon="yenile">Yeniden Kontrol Et</button>
+    <button id="klasorSec" data-ikon="klasor">Çalışma Klasörü Seç…</button>
+    <span id="durum"></span>
+  </div>
+
+  <h2>4 Adımda Başlangıç</h2>
+  <ol>
+    <li><b>Bir asistan seçin ve kurun:</b> Yukarıdaki listeden kullanmak istediğiniz asistanın kutusunu işaretleyip <b>İndir &amp; Kur</b>'a basın, sonra <b>Hesaba Giriş Aç</b> ile oturum açın. Birden çoğunu kurmak zorunda değilsiniz.</li>
+    <li><b>Çalışma klasörünü seçin:</b> Yukarıdaki düğmeden veya uygulama içindeki Çalışma Klasörü alanından dosyalarınızın bulunduğu klasörü seçin. Asistanlar yalnızca seçtiğiniz klasörde çalışır.</li>
+    <li><b>Görev verin:</b> Sol alandaki <b>Yeni Görev</b> kutusuna yapılmasını istediğiniz işi yazın ve belgelerinizi ekleyin. İşi başlattığınızda doğrudan <b>Sohbet</b> ekranında yanıtları görebilir ve ek sorular sorabilirsiniz.</li>
+    <li><b>Düzenleyin ve kaydedin:</b> Hazırlanan dilekçe veya raporları tek tıklamayla <b>Metin Editörü</b>ne aktarıp Word (.doc) veya PDF olarak kaydedebilirsiniz.</li>
+  </ol>
+
+  <h2>Gizlilik ve Bilgi</h2>
+  <ul>
+    <li>Verileriniz ve ayarlarınız yalnız kendi bilgisayarınızda saklanır.</li>
+    <li><b>Dikkat:</b> verdiğiniz görev metni ve eklediğiniz belgeler, işi yapan asistanın sağlayıcısına (Claude için Anthropic, Codex için OpenAI, Agy için Google) gönderilir. Panel bunları yalnız bu bilgisayarda kayıt altında tutar. Kişisel veri içeren belgelerde KVKK yükümlülüklerinizi gözetin (örn. önce maskeleyin).</li>
+    <li>Hesap girişleri her aracın kendi giriş penceresinde yapılır; Konsey hesap parolanızı sormaz.</li>
+    <li>Bu sayfaya istediğiniz zaman sağ üstteki Ayarlar (dişli) simgesinden dönebilirsiniz.</li>
+  </ul>
+
+  <div class="satir" style="margin-top:24px">
+    <button class="ana" id="bitir">Uygulamaya Geç →</button>
+    <span id="uyari" style="color:var(--y);font-size:13px"></span>
+  </div>
+</main>
+<script>
+// Geliştirici araçları kısayollarını ve arayüz sağ-tık menüsünü kapat
+(() => {
+  const devToolsEngelle = e => {
+    const k = String(e.key || "").toLowerCase();
+    const ctrl = e.ctrlKey || e.metaKey;
+    const engelli =
+      k === "f12" || e.keyCode === 123 ||
+      (ctrl && e.shiftKey && (k === "i" || k === "j" || k === "c" || k === "k")) ||
+      (ctrl && !e.shiftKey && !e.altKey && k === "u");
+    if (engelli) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return false;
+    }
+  };
+  window.addEventListener("keydown", devToolsEngelle, true);
+  document.addEventListener("keydown", devToolsEngelle, true);
+  document.addEventListener("contextmenu", e => {
+    const h = e.target;
+    if (!(h && h.closest && h.closest('input, textarea, [contenteditable="true"]'))) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+})();
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const kurulumHata = m => {
+  const s = String(m || "").replace(/^(HATA|✗)\s*:?\s*/i, "").trim();
+  if (/Failed to fetch|NetworkError|Load failed/i.test(s)) return "Konsey servisine ulaşılamıyor. Uygulamayı kapatıp yeniden açın.";
+  if (/yetkisiz|401|403/i.test(s)) return "Oturum doğrulaması yenilendi. Sayfayı yenileyin (F5) ve tekrar deneyin.";
+  return s ? `${s} — Sorun sürerse uygulamayı kapatıp yeniden açın.` : "İşlem tamamlanamadı.";
+};
+const TOKEN = document.querySelector('meta[name=konsey-token]').content;
+const apiGet = (yol, opts) => fetch(yol, {...opts, headers: {"X-Konsey": TOKEN, ...(opts?.headers || {})}});
+const post = (yol, veri) => fetch(yol, {method:"POST", headers:{"Content-Type":"application/json","X-Konsey":TOKEN}, body:JSON.stringify(veri || {})})
+  .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.hata); return j; });
+const IK = {tamam: "✓", uyari: "⚠", eksik: "✗"};
+// Her parçanın ne işe yaradığı, olmazsa ne olacağı. Anahtarlar sunucudaki bağımlılık/sistem madde kimlikleriyle aynıdır.
+const NEDEN = {
+  python: {ad: "Python 3", gerekli: true, ne: "Panelin sunucusu ve tüm arka plan işleri Python ile çalışır.", yoksa: "Panel hiç açılmaz."},
+  asistan: {ad: "En az bir yapay zekâ asistanı", gerekli: true, ne: "İşi yapacak olan asistan. Claude, Codex, Agy veya OpenCode'dan yalnızca birini kurmanız yeter.", yoksa: "Görev verecek kimse olmaz."},
+  claude: {ad: "Claude Code (Anthropic)", gerekli: false, ne: "Ekip (konsey) modunun kontrolcüsü: işi parçalara böler, görevleri dağıtır ve sonucu denetler. Tek asistan olarak da kullanılabilir.", yoksa: "Ekip modu başlatılamaz; tek asistan modunda diğer asistanlarla çalışabilirsiniz. Anthropic hesabı gerekir."},
+  skill: {ad: "Konsey becerisi (/konsey komutu)", gerekli: false, ne: "Claude'a \"konsey\" dediğinizde ne yapacağını anlatan talimat dosyasıdır (~/.claude/skills/konsey). Yalnızca Claude kullanıyorsanız gerekir.", yoksa: "Claude işi konsey düzeninde dağıtmayı bilmez."},
+  klasor: {ad: "Çalışma klasörü", gerekli: true, ne: "Asistanların dosya okuyup yazabileceği tek yer. Dilekçe, dosya ve belgelerinizin bulunduğu klasörü seçin.", yoksa: "Görev başlatılamaz; asistanlar klasör dışına çıkmaz."},
+  codex: {ad: "Codex (OpenAI)", gerekli: false, ne: "Yardımcı asistan: kod, betik ve teknik parçaları ayrı yürütür, ikinci göz olarak inceler.", yoksa: "Codex üyeleri çalışmaz; takımı Claude ile de yürütebilirsiniz. OpenAI hesabı gerekir."},
+  agy: {ad: "Antigravity / Agy (Google)", gerekli: false, ne: "Yardımcı asistan: araştırma, alternatif fikir ve taslak metin üretir.", yoksa: "Agy üyeleri çalışmaz. Google hesabı gerekir."},
+  opencode: {ad: "OpenCode", gerekli: false, ne: "Ek ve ücretsiz modeller için yardımcı asistan.", yoksa: "OpenCode üyeleri çalışmaz; girişsiz de bazı ücretsiz modellerle kullanılabilir."},
+  node: {ad: "Node.js ve npm", gerekli: false, ne: "Codex ve OpenCode'un kurulumunda kullanılan paket yöneticisi.", yoksa: "Bu iki aracı başka yoldan kurabilirsiniz; Claude için gerekmez."},
+  hook: {ad: "Müdahale notu bağlantısı (hook)", gerekli: false, ne: "Panelden bıraktığınız notların çalışan asistana kendiliğinden ulaşmasını sağlar. Kurulum Claude'un ayar dosyasına (~/.claude/settings.json) bir satır ekler ve önce yedek alır.", yoksa: "Notlarınız çalışan oturuma kendiliğinden gitmez; asistanın okumasını beklemeniz gerekir."},
+  tarayici: {ad: "Edge veya Chrome", gerekli: false, ne: "Paneli adres çubuksuz, uygulama gibi bir pencerede açar.", yoksa: "Panel yine açılır: normal tarayıcıda http://127.0.0.1:7777 adresinden."},
+  takim: {ad: "Aktif takım", gerekli: false, ne: "Hangi asistanın hangi rolde (ana işçi, danışman, denetçi…) çalışacağını belirler.", yoksa: "Kurulu olmayan araç kullanan üyeler çalışmaz; üyenin aracını değiştirin."},
+  anahtar: {ad: "OpenRouter / OpenCode API anahtarı", gerekli: false, ne: "Bu iki sağlayıcının modellerini kullanmak için kişisel anahtarınız (MODELLER sekmesinden kaydedilir).", yoksa: "Yalnız bu sağlayıcıları kullanmayacaksanız gerekmez."},
+  terminal_abi: {ad: "Etkileşimli terminal uyumu", gerekli: false, ne: "Panelin içindeki TERMİNAL sekmesinin düzgün çalışması için gereken Windows bileşenleridir.", yoksa: "TERMİNAL sekmesi çalışmayabilir; diğer özellikler etkilenmez."},
+};
+const nedenSatiri = id => { const n = NEDEN[id]; return n ? `<span class="neden"><b>Ne işe yarar:</b> ${esc(n.ne)} <em style="color:var(--y);font-style:normal">Olmazsa:</em> ${esc(n.yoksa)}</span>` : ""; };
+$("#nedenTablo").innerHTML = Object.values(NEDEN).map(n => `<div class="k">${esc(n.ad)}<small>${n.gerekli ? "GEREKLİ" : "isteğe bağlı"}</small></div><div class="v">${esc(n.ne)}<br><em>Olmazsa:</em> ${esc(n.yoksa)}</div>`).join("");
+let son = null;
+async function kontrol(yenile) {
+  $("#durum").textContent = "kontrol ediliyor…";
+  try { son = await (await apiGet("/api/sistem" + (yenile ? "?yenile=1" : ""))).json(); } catch { $("#durum").textContent = "Konsey servisine ulaşılamıyor. Uygulamayı yeniden başlatın."; return; }
+  $("#liste").innerHTML = son.maddeler.map(m => `<div class="madde ${m.durum}"><span class="ik">${IK[m.durum]}</span>
+    <span class="ad">${esc(m.ad)}${m.zorunlu ? "<small>(gerekli)</small>" : ""}</span>
+    <span class="detay">${esc(m.detay)}</span>${nedenSatiri(m.id)}${m.nasil ? `<span class="nasil">→ ${esc(m.nasil)}</span>` : ""}</div>`).join("");
+  $("#durum").innerHTML = son.hazir ? `<span class="hazir">Gerekli her şey hazır ✓</span>` : "Eksik bileşenler var; yukarıdaki listeden tamamlayabilirsiniz.";
+  $("#uyari").textContent = son.hazir ? "" : "Eksikler varken de uygulamaya geçebilirsiniz; ancak ilgili özellikler çalışmaz.";
+}
+$("#yenile").onclick = () => kontrol(true);
+$("#klasorSec").onclick = async () => {
+  $("#durum").textContent = "Klasör seçme penceresi açıldı (alt görev çubuğundan kontrol edin)…";
+  try {
+    const mevcut = (await (await apiGet("/api/durum?saat=1")).json()).takim;
+    const r = await post("/api/klasor-sec", {baslangic: mevcut.klasor || ""});
+    if (!r.klasor) return ($("#durum").textContent = "Klasör seçilmedi.");
+    mevcut.klasor = r.klasor; await post("/api/takim", mevcut); kontrol(true);
+  } catch (e) { $("#durum").textContent = kurulumHata(e.message); }
+};
+$("#bitir").onclick = async () => { try { await post("/api/onboarding-bitti"); } catch {} location.href = "/"; };
+
+const BAG_IK = {hazir: "✓", kuruluyor: "⟳", giris_bekliyor: "🔑", eksik: "✗", hata: "!"};
+const BAG_ETIKET = {hazir: "Hazır", kuruluyor: "İndiriliyor & kuruluyor…", giris_bekliyor: "Giriş Gerekli", eksik: "Eksik", hata: "Hata"};
+let bagSon = null, bagOncekiCalisiyor = false;
+
+function bagCiz(veri) {
+  bagSon = veri;
+  const tercih = veri.tercih || {otomatik_kur: true, istenen: []};
+  $("#otoKurCheck").checked = !!tercih.otomatik_kur;
+  const istenen = new Set(tercih.istenen || []);
+  $("#otoDurdurBtn").hidden = !veri.calisiyor;
+  const kurulabilir = (veri.maddeler || []).filter(m => !m.kurulu && m.kur_var && istenen.has(m.id));
+  $("#otoKurBtn").disabled = veri.calisiyor || !kurulabilir.length;
+  if (veri.calisiyor) {
+    const aktif = (veri.maddeler || []).find(m => m.id === veri.aktif_id);
+    $("#otoDurum").innerHTML = `<span style="color:#ffd6f0">Arka planda kuruluyor: ${esc(aktif ? aktif.ad : veri.aktif_id)}…</span>`;
+  } else if (veri.taraniyor) {
+    $("#otoDurum").textContent = "Araçlar taranıyor…";
+  } else if ((veri.giris_bekleyenler || []).length) {
+    $("#otoDurum").innerHTML = `<span style="color:var(--y)">Hesap girişi bekleyen asistan var: ${esc(veri.giris_bekleyenler.join(", "))}</span>`;
+  } else if (kurulabilir.length) {
+    $("#otoDurum").innerHTML = `<span style="color:var(--y)">${kurulabilir.length} seçili araç eksik</span>`;
+  } else {
+    $("#otoDurum").innerHTML = `<span class="hazir">Seçili araçlar hazır ✓</span>`;
+  }
+
+  $("#bagListe").innerHTML = (veri.maddeler || []).map(m => {
+    const secili = m.zorunlu || istenen.has(m.id);
+    const kurBtn = (!m.kurulu && m.kur_var && m.durum !== "kuruluyor")
+      ? `<button type="button" data-bag-kur="${esc(m.id)}" data-ikon="indir">İndir &amp; Kur</button>` : "";
+    const girisBtn = (m.tur === "cli" && m.kurulu)
+      ? `<button type="button" class="${m.durum === "giris_bekliyor" ? "uyariBtn" : ""}" data-cli-giris="${esc(m.id)}" data-ikon="giris">Hesaba Giriş Aç</button>` : "";
+    const yolDetay = m.kurulu ? `${m.yol}${m.surum ? " · " + m.surum : ""}` : (m.mesaj || "Kurulu değil");
+    return `<div class="bagMadde">
+      <input type="checkbox" data-bag-sec="${esc(m.id)}" ${secili ? "checked" : ""} ${m.zorunlu ? "disabled" : ""} title="Otomatik tarama ve kuruluma dahil et">
+      <span class="ik" style="color:${m.durum === "hazir" ? "var(--g)" : (m.durum === "giris_bekliyor" ? "var(--y)" : (m.durum === "kuruluyor" ? "#ffd6f0" : "var(--r)"))}">${BAG_IK[m.durum] || "•"}</span>
+      <div class="ad">${esc(m.ad)}${m.zorunlu ? "<small>(gerekli)</small>" : ""}<span class="rozet ${esc(m.durum)}">${esc(BAG_ETIKET[m.durum] || m.durum)}</span></div>
+      <div class="bagSag">${kurBtn}${girisBtn}</div>
+      <div class="bagAlt">${esc(yolDetay)} · Kaynak: <code>${esc(m.kaynak)}</code>${m.tur === "cli" && m.giris_aciklama ? `<br>Giriş: <code>${esc(m.giris_etiket)}</code> — ${esc(m.giris_aciklama)}` : ""}</div>
+      ${nedenSatiri(m.id)}
+    </div>`;
+  }).join("");
+
+  if (veri.log && veri.log.length) {
+    $("#otoLog").textContent = veri.log.join("\n");
+    $("#otoLog").scrollTop = $("#otoLog").scrollHeight;
+  }
+  if (veri.calisiyor) $("#otoLogKutu").open = true;
+}
+
+async function bagTara(yenile = false) {
+  try {
+    const r = await (await apiGet("/api/bagimliliklar" + (yenile ? "?yenile=1" : ""))).json();
+    const bittiSimdi = bagOncekiCalisiyor && !r.calisiyor;
+    bagOncekiCalisiyor = !!r.calisiyor;
+    bagCiz(r);
+    if (bittiSimdi) kontrol(true);
+  } catch {}
+}
+
+async function tercihKaydet() {
+  const istenen = [...document.querySelectorAll("[data-bag-sec]")].filter(x => x.checked).map(x => x.dataset.bagSec);
+  const atlanan = [...document.querySelectorAll("[data-bag-sec]")].filter(x => !x.checked && !x.disabled).map(x => x.dataset.bagSec);
+  try {
+    const r = await post("/api/bagimlilik-tercih", {otomatik_kur: $("#otoKurCheck").checked, istenen, atlanan});
+    bagCiz(r);
+  } catch (e) { $("#otoDurum").textContent = kurulumHata(e.message); }
+}
+
+$("#otoKurCheck").onchange = tercihKaydet;
+$("#bagListe").addEventListener("change", e => { if (e.target.matches("[data-bag-sec]")) tercihKaydet(); });
+$("#bagListe").addEventListener("click", async e => {
+  const kb = e.target.closest("[data-bag-kur]");
+  if (kb) {
+    try {
+      const r = await post("/api/bagimlilik-kur", {hedefler: [kb.dataset.bagKur], otomatik_giris_ac: true});
+      bagCiz(r);
+    } catch (err) { $("#otoDurum").textContent = kurulumHata(err.message); }
+    return;
+  }
+  const gb = e.target.closest("[data-cli-giris]");
+  if (gb) {
+    const arac = gb.dataset.cliGiris;
+    $("#otoDurum").textContent = `${arac} giriş penceresi açılıyor…`;
+    try {
+      const r = await post("/api/cli-giris", {arac});
+      $("#otoDurum").innerHTML = `<span style="color:var(--y);font-weight:600">${esc(r.mesaj)} — açılan pencerede hesabınızla oturum açın</span>`;
+      bagTara(false);
+    } catch (err) { $("#otoDurum").textContent = kurulumHata(err.message); }
+  }
+});
+
+$("#otoKurBtn").onclick = async () => {
+  try {
+    const r = await post("/api/bagimlilik-kur", {otomatik_giris_ac: true});
+    bagCiz(r);
+  } catch (err) { $("#otoDurum").textContent = kurulumHata(err.message); }
+};
+$("#otoDurdurBtn").onclick = async () => {
+  try { bagCiz(await post("/api/bagimlilik-durdur", {})); }
+  catch (err) { $("#otoDurum").textContent = kurulumHata(err.message); }
+};
+$("#otoTaraBtn").onclick = () => bagTara(true);
+
+bagTara(false);
+setInterval(() => bagTara(false), 2000);
+kontrol();
+</script>
+</body>
+</html>
