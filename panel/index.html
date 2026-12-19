@@ -2757,7 +2757,11 @@ async function sohbetleriSil(kartListesi) {
     for (const id of silinenSet) {
       seciliKartlar.delete(id); gizli.delete(id); genis.delete(id);
       const k = kartlar.get(id); if (k) { k.remove(); kartlar.delete(id); }
+      const dg = dugumler.get(id); if (dg) { dg.remove(); dugumler.delete(id); }  // canvas düğümü de gitsin (ekran açık değilse yenilenmezdi)
+      delete konum[id];
     }
+    localStorage.setItem("konseyKonum", JSON.stringify(konum));
+    bagCiz();
     for (const u of uygun) seciliKartlar.delete(u.id);
     gizliKaydet();
     if (secili && (silinenSet.has(secili) || uygun.some(u => u.id === secili))) $("#cekmeceKapat").click();
@@ -2932,6 +2936,7 @@ function gorunumAyarla(g) {
     requestAnimationFrame(() => { ustBoyGuncelle(); if (ilkSigdir) { ilkSigdir = false; sigdir(); } });
   }
   if (gorunum !== "editor" && typeof docTamEkranAyarla === "function") docTamEkranAyarla(false);
+  if (son && (gorunum === "kart" || gorunum === "canvas")) sonUygula();  // arka plandayken değişenler ekran açılınca hemen görünsün (silinen sohbet 2 sn daha görünmesin)
   if (gorunum === "modeller") {
     modellerCiz();
     if (!anahtarDurumVeri) anahtarlariYukle();
