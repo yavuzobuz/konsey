@@ -127,6 +127,11 @@
   .lbBar a { color:var(--g); border:1px solid var(--g2); padding:2px 8px; text-decoration:none; }
   .lbBar a:hover { background:var(--g); color:#000; }
   /* ---- sohbet içi okunabilir belge kartı ---- */
+  .ciktiBlok { margin:10px 0; padding:8px 10px; border:1px solid var(--g3); border-radius:8px; background:rgba(0,16,6,.6); }
+  .ciktiBaslik { font-size:11px; letter-spacing:1.5px; color:var(--g2); margin-bottom:6px; }
+  .ciktiBtnlar { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .ciktiAc { cursor:pointer; font:inherit; font-size:12px; color:var(--g); background:#031008; border:1px solid var(--g2); border-radius:6px; padding:5px 10px; }
+  .ciktiAc:hover { background:var(--g); color:#000; }
   .belgeKart { position:relative; margin:10px 0; border:1px solid rgba(0,255,102,.26); background:#04120a; color:#e8fcef; border-radius:12px; overflow:hidden; }
   .belgeKart.kagit { background:#ffffff; color:#1c1e1d; border-color:#e2e6e3; }
   .belgeUst { position:absolute; top:10px; right:12px; z-index:3; display:inline-flex; align-items:center; gap:2px; padding:2px 3px; border-radius:8px; background:rgba(4,18,10,.84); backdrop-filter:blur(4px); }
@@ -2256,6 +2261,18 @@ function belgeKartHtml(anahtar, metin, _etiket) {
     ${uzun ? `<div class="belgeDaraltBar"><button type="button" class="belgeDaraltBtn" data-belge-islem="genislet" title="Daralt">▲ Daralt</button></div>` : ""}
   </div>`;
 }
+function ciktiBlokHtml(u) {
+  if (!u.ciktilar?.length) return "";
+  const gor = u.ciktilar.filter(c => c.tur === "gorsel" && c.url).map(c => gorselKartHtml(c.url, c.ad)).join("");
+  const bel = u.ciktilar.filter(c => c.tur !== "gorsel").map(c => `<button class="ciktiAc" data-id="${esc(u.id)}" data-yol="${esc(c.yol)}" title="${esc(c.yol)}">↗ ${esc(c.ad)} — aç</button>`).join("");
+  return `<div class="ciktiBlok"><div class="ciktiBaslik">ÇIKTI DOSYALARI (modelin ürettiği)</div>${gor ? `<div class="sohbetGorselGaleri">${gor}</div>` : ""}${bel ? `<div class="ciktiBtnlar">${bel}</div>` : ""}</div>`;
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest?.(".ciktiAc");
+  if (!b) return;
+  try { await post("/api/cikti-ac", {id: b.dataset.id, yol: b.dataset.yol}); durum("Dosya varsayılan programda açıldı ✓"); }
+  catch (err) { durum("Açılamadı: " + err.message); }
+});
 function gorselKartHtml(url, etiket = "Görsel") {
   const u = esc(url), e = esc(etiket);
   return `<figure class="sohbetGorsel"><img src="${u}" alt="${e}" loading="lazy" data-lb-src="${u}" data-lb-ad="${e}"><figcaption><span>${e}</span><a href="${u}" target="_blank" rel="noopener">Tam boy</a></figcaption></figure>`;
@@ -2554,7 +2571,7 @@ function kartGuncelle(k, u, simdi) {
   const pre = k.querySelector("pre"); if (pre.textContent !== u.gorev) pre.textContent = u.gorev || "(görev metni yok)";
   const akis = k.querySelector(".akis");
   if (akis.querySelector('.belgeGovde[contenteditable="true"]')) return;
-  const imza = u.olaylar.length + "|" + (u.olaylar.at(-1)?.metin || "") + "|" + (u.olaylar.at(-1)?.url || "") + "|" + (u.gorseller?.length || 0) + "|" + (u.cikti ? u.cikti.length + ":" + u.cikti.slice(-60) : "");
+  const imza = u.olaylar.length + "|" + (u.olaylar.at(-1)?.metin || "") + "|" + (u.olaylar.at(-1)?.url || "") + "|" + (u.gorseller?.length || 0) + "|" + (u.ciktilar?.length || 0) + "|" + (u.cikti ? u.cikti.length + ":" + u.cikti.slice(-60) : "");
   if (akis.dataset.imza === imza) return;
   const takip = !akis.dataset.ilk || akis.dataset.takip === "1";
   const ekGorseller = (u.gorseller?.length)
@@ -2568,14 +2585,14 @@ function kartGuncelle(k, u, simdi) {
     const ham = u.olaylar.length
       ? `<details class="hamLog"><summary>ham terminal günlüğü (${u.olaylar.length} satır)</summary><div class="hamLogIc">${u.olaylar.map(olayHtml).join("")}</div></details>`
       : "";
-    akis.innerHTML = ekGorseller + belgeKartHtml(`${u.id}:cikti`, u.cikti, "METİN ÇIKTI") + logGorselGaleri + ham;
+    akis.innerHTML = ekGorseller + belgeKartHtml(`${u.id}:cikti`, u.cikti, "METİN ÇIKTI") + ciktiBlokHtml(u) + logGorselGaleri + ham;
   } else {
     akis.innerHTML = ekGorseller + (u.olaylar.map((o, idx) => {
       if (o.tur === "dedi" && metinBelgesiMi(o.metin)) {
         return belgeKartHtml(`${u.id}:${idx}`, o.metin, "METİN ÇIKTI" + (o.ts ? " · " + o.ts : ""));
       }
       return olayHtml(o, idx);
-    }).join("") || (ekGorseller ? "" : `<div class="bos">henüz bir şey yok…</div>`));
+    }).join("") || (ekGorseller ? "" : `<div class="bos">henüz bir şey yok…</div>`)) + ciktiBlokHtml(u);
   }
   akis.dataset.imza = imza;
   akis.dataset.ilk = 1;

@@ -176,6 +176,62 @@ def _satir_olay_yap(satir):
     return {"ts": "", "tur": "log", "metin": satir[:500]}
 
 
+_CIKTI_UZ = {".html", ".htm", ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif"}
+_CIKTI_RE = re.compile(r"(?:[A-Za-z]:[\\/][^`'\"<>|*?\r\n]*?|(?<![\w/\\.:-])[\w\-./\\çğıöşüÇĞİÖŞÜ]*?)\.(?:html?|pdf|png|jpe?g|webp|gif)(?![\w])", re.I)
+_cikti_onbellek = {}
+
+
+def _cikti_izinli_mi(p, cwd):
+    """Yalnız kartın kendi çalışma klasörü, Codex'in üretilmiş görsel klasörü ve ~/.konsey altındaki dosyalar."""
+    try:
+        kokler = [Path(cwd).resolve(), (Path.home() / ".codex" / "generated_images").resolve(), KOK.resolve()]
+        p = Path(p).resolve()
+        return p.suffix.lower() in _CIKTI_UZ and p.is_file() and any(p.is_relative_to(k) for k in kokler) and p.stat().st_size <= 10_000_000
+    except (OSError, ValueError):
+        return False
+
+
+def cikti_dosyalari(metin, cwd, sinir=8):
+    """Yanıt metninde adı geçen, kartın çalışma klasöründe gerçekten var olan görsel/HTML/PDF dosyaları (modelin ürettiği çıktı).
+    Görseller panelde gösterilir; HTML/PDF 'Aç' düğmesiyle varsayılan programda açılır."""
+    metin = str(metin or "")
+    if not metin or not cwd:
+        return []
+    sonuc, gorulen = [], set()
+    for m in _CIKTI_RE.finditer(metin):
+        ham = m.group(0).strip().strip("`'\"")
+        try:
+            p = Path(ham)
+            p = (p if p.is_absolute() else Path(cwd) / p).resolve()
+        except (OSError, ValueError):
+            continue
+        if p in gorulen or not _cikti_izinli_mi(p, cwd):
+            continue
+        gorulen.add(p)
+        st = p.stat()
+        kayit = {"ad": p.name, "yol": str(p), "boyut": st.st_size, "tur": "gorsel" if p.suffix.lower() in GORSEL_UZANTI else "belge"}
+        if kayit["tur"] == "gorsel":
+            anahtar = (str(p), st.st_mtime_ns, st.st_size)
+            if anahtar not in _cikti_onbellek:
+                _cikti_onbellek[anahtar] = _gorsel_dosya_kaydet(p) or {}
+            if not _cikti_onbellek[anahtar].get("url"):
+                continue
+            kayit["url"] = _cikti_onbellek[anahtar]["url"]
+        sonuc.append(kayit)
+        if len(sonuc) >= sinir:
+            break
+    return sonuc
+
+
+def cikti_ac(item_id, yol):
+    """Kartın çıktı dosyasını varsayılan programda açar (yalnız kartın kendi klasörü/üretilmiş görsel klasörü, güvenli uzantı)."""
+    k = kayit_bul(item_id)
+    dogrula(os.name == "nt", "dosya açma yalnız Windows'ta desteklenir")
+    dogrula(k.get("cwd") and _cikti_izinli_mi(yol, k["cwd"]), "bu dosya kartın çalışma klasöründe değil ya da açılamaz")
+    os.startfile(str(Path(yol).resolve()))
+    return {"tamam": True}
+
+
 def _gorev_gorselleri(gorev):
     sonuc, gorulen = [], set()
     for m in re.finditer(r"(?m)^-\s*\[GÖRSEL\]\s*(.+)$", str(gorev or "")):
@@ -431,6 +487,10 @@ def cli_uyeler(saat):
             temiz = cli_metin_ayikla(m.get("arac", ""), "\n".join(kuyruk(log, 160_000)), m.get("durum", ""))
             if temiz:
                 m["cikti"] = temiz
+        if m.get("durum") == "bitti" and m.get("cikti") and m.get("cwd"):
+            ck = cikti_dosyalari(m["cikti"], m["cwd"])
+            if ck:
+                m["ciktilar"] = ck
         sonuc.append(m)
     return sonuc
 
@@ -748,6 +808,10 @@ def oturumlar(uyeler):
         gorseller = _gorev_gorselleri(kayit["gorev"])
         if gorseller:
             kayit["gorseller"] = gorseller
+        if b and b.get("klasor") and durum == "bitti":
+            ck = cikti_dosyalari("\n".join(o["metin"] for o in ev if o.get("tur") == "dedi")[-6000:], b["klasor"])
+            if ck:
+                kayit["ciktilar"] = ck
         sonuc.append(kayit)
     plan_durumu_isle(sonuc, uyeler)
     return sonuc
@@ -2260,6 +2324,69 @@ def _asil_gorev(gorev):
     return g
 
 
+def _tur_mesaji(gorev):
+    """Bir turun kartındaki istemden kullanıcının o turda yazdığı kısmı çıkarır (sarmalayıcı metni atılır)."""
+    g = str(gorev or "").strip()
+    if "=== KULLANICININ YENİ MESAJI ===\n" in g:
+        return g.rpartition("=== KULLANICININ YENİ MESAJI ===\n")[2].strip()
+    if g.startswith("Önceki model/oturum ("):
+        not_ = g.partition("=== KULLANICI EK NOTU ===\n")[2]
+        for kes in ("\n\nUYARI: Bu görev SALT-OKUNUR", "\n\nYapılmış işleri tekrarlama;"):
+            not_ = not_.partition(kes)[0]
+        return not_.strip()
+    return g if not g.startswith("Bu, süren bir sohbet") else ""
+
+
+def _tur_yaniti(kid, kayit, ust=None):
+    """Bir turun son yanıtı: koşu kartında kayıtlı/ayıklanmış çıktı; Claude kartında kendi zaman penceresindeki son 'dedi'."""
+    try:
+        if kid.startswith("s:"):
+            yollar = glob.glob(str(PROJ / "*" / f"{cli_oturum(kid[2:], kayit)}.jsonl"))
+            if not yollar:
+                return ""
+            satirlar = pencere_satirlari(kuyruk(yollar[0]), (kayit.get("basla") or 0) - 2, ust)
+            dedi = [o["metin"] for o in olaylar(satirlar, 60) if o["tur"] == "dedi"]
+            return dedi[-1] if dedi else ""
+        if kayit.get("son_yanit"):
+            return str(kayit["son_yanit"])
+        log = RUNS / kid / "out.log"
+        return (cli_metin_ayikla(kayit.get("arac", ""), "\n".join(kuyruk(log, 160_000)), kayit.get("durum", "")) or "") if log.exists() else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def sohbet_gecmisi(item_id, butce=9000, yanit_sinir=1500):
+    """Zincirdeki her turun kullanıcı mesajı + yanıtı, eskiden yeniye; bütçe aşılırsa en eski turlar düşer (son tur tam kalır).
+    Araç/model değişince yeni oturum önceki konuşmayı bilsin diye (aynı araçta kendi oturumu zaten sürer)."""
+    zincir = list(reversed(_zincir_kayitlari(item_id)))
+    parcalar = []
+    for i, (kid, kayit) in enumerate(zincir):
+        ust = None
+        if kid.startswith("s:") and i + 1 < len(zincir) and zincir[i + 1][0].startswith("s:"):
+            ust = zincir[i + 1][1].get("basla")
+        kullanici = _tur_mesaji(kayit.get("gorev"))
+        son = i == len(zincir) - 1
+        yanit = "" if son else _tur_yaniti(kid, kayit, ust).strip()  # son turun yanıtı çağıran tarafta zaten var (özet/çıktı)
+        if not kullanici and not yanit:
+            continue
+        ad = f"{kayit.get('arac', '?')}:{kayit.get('model', '?')}"
+        blok = [f"[Tur {i + 1} · {ad}]"]
+        if kullanici:
+            blok.append("Kullanıcı: " + (kullanici[:3000] if i == 0 or son else kullanici[:1200]))
+        if yanit:
+            blok.append("Yanıt: " + yanit[:yanit_sinir] + (" …" if len(yanit) > yanit_sinir else ""))
+        parcalar.append("\n".join(blok))
+    secili, kalan = [], butce
+    for blok in reversed(parcalar):
+        if secili and len(blok) > kalan:
+            break
+        secili.append(blok)
+        kalan -= len(blok)
+    if len(secili) < len(parcalar):
+        secili.append(f"(… {len(parcalar) - len(secili)} eski tur kısaltıldı)")
+    return "\n\n".join(reversed(secili))
+
+
 def devam_et(item_id, arac, model, ek_not="", efor="", ek_izin=None):
     dogrula(arac in ARACLAR, "geçersiz araç")
     efor = efor_dogrula(arac, efor)
@@ -2277,6 +2404,9 @@ def devam_et(item_id, arac, model, ek_not="", efor="", ek_izin=None):
         f"Çalışma klasörü: {k['cwd']}",
         f"\n=== ASIL GÖREV ===\n{_asil_gorev(k['gorev']) or '(görev metni yok)'}",
     ]
+    gecmis = sohbet_gecmisi(onceki) if len(_zincir_kayitlari(onceki)) > 1 else ""
+    if gecmis:
+        parcalar.append(f"\n=== SOHBET GEÇMİŞİ (önceki turlar; kullanıcı ve yanıtlar) ===\n{gecmis}")
     if ozet:
         parcalar.append(f"\n=== ÖNCEKİ ADIMLARIN SON ÖZETİ ===\n{ozet}")
     if ek_not:
@@ -2637,11 +2767,12 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
     dogrula(k["cwd"], "çalışma klasörü bulunamadı")
     dogrula(MODEL_ID.match(str(k["model"])), "bu kayıtta geçerli bir model yok")
     gorev = _asil_gorev(k["gorev"])
-    # shortcut: asıl görev (4000) + yalnız son çıktı (6000) taşınır; ara turların kullanıcı mesajları düşer. Uzun sohbette --resume'lu oturum kullan.
+    gecmis_m = sohbet_gecmisi(item_id, butce=6000) if len(_zincir_kayitlari(item_id)) > 1 else ""  # ara turların kullanıcı mesajları ve yanıtları kaybolmasın
     prompt = "\n".join([
         "Bu, süren bir sohbet. Aşağıda önceki görev ve çıktın var; kullanıcının yeni mesajına buna göre cevap ver ya da işi sürdür.",
         f"Çalışma klasörü: {k['cwd']}",
         f"\n=== ÖNCEKİ GÖREV ===\n{(gorev or '(yok)')[:4000]}",
+        *( [f"\n=== SOHBET GEÇMİŞİ (daha önceki turlar) ===\n{gecmis_m}"] if gecmis_m else [] ),
         f"\n=== SENİN ÖNCEKİ ÇIKTIN (son kısım) ===\n{cikti or '(henüz çıktı yok; önceki çalışma yarıda kesildi)'}",
         f"\n=== KULLANICININ YENİ MESAJI ===\n{mesaj}"])
     parent_id, root_id = _bag_bul(item_id)
@@ -4631,6 +4762,8 @@ class H(BaseHTTPRequestHandler):
                 return self.gonder(200, {"ekler": dosya_sec(str(d.get("baslangic", "")))})
             elif self.path == "/api/ek-yukle":
                 return self.gonder(200, {"tamam": True, "ek": ek_yukle(d.get("ad", "pano.png"), d.get("veri", ""))})
+            elif self.path == "/api/cikti-ac":
+                return self.gonder(200, cikti_ac(d.get("id", ""), str(d.get("yol", ""))))
             elif self.path == "/api/ek-yol":
                 return self.gonder(200, ek_yol_dogrula(d.get("yol", "")))
             elif self.path == "/api/belge-hazirla":
@@ -5610,6 +5743,25 @@ def test():
     for bid in BAGIMLILIK_SIRA:
         t = _bagimlilik_tanim(bid)
         assert t["id"] == bid and t["ad"]
+    # sohbet geçmişi (araç/model değişince bağlam) ve çıktı dosyaları
+    assert _tur_mesaji("Bu, süren bir sohbet.\n=== KULLANICININ YENİ MESAJI ===\nmerhaba") == "merhaba"
+    assert _tur_mesaji("Önceki model/oturum (a:b) x\n=== KULLANICI EK NOTU ===\nnot1\n\nYapılmış işleri tekrarlama; y") == "not1"
+    assert _tur_mesaji("ilk görev") == "ilk görev"
+    _eski_zincir = _zincir_kayitlari
+    globals()["_zincir_kayitlari"] = lambda i: [
+        ("r2", {"gorev": "Bu, süren bir sohbet\n=== KULLANICININ YENİ MESAJI ===\nikinci", "arac": "agy", "model": "m", "son_yanit": "y2"}),
+        ("r1", {"gorev": "birinci", "arac": "codex", "model": "m", "son_yanit": "y1"})]
+    try:
+        gec = sohbet_gecmisi("r2")
+    finally:
+        globals()["_zincir_kayitlari"] = _eski_zincir
+    assert "Kullanıcı: birinci" in gec and "Yanıt: y1" in gec and "Kullanıcı: ikinci" in gec and "y2" not in gec
+    with tempfile.TemporaryDirectory() as td_ck:
+        (Path(td_ck) / "a.html").write_text("<p>x</p>", encoding="utf-8")
+        (Path(td_ck) / "b.exe").write_text("x", encoding="utf-8")
+        ck = cikti_dosyalari("Bitti: a.html, b.exe, ../x.html, C:/Windows/win.ini", td_ck)
+        assert [c["ad"] for c in ck] == ["a.html"] and ck[0]["tur"] == "belge", ck
+        assert not _cikti_izinli_mi(Path(td_ck) / "b.exe", td_ck) and not _cikti_izinli_mi("C:/Windows/win.ini", td_ck)
     tercih = kurulum_tercih_oku()
     assert isinstance(tercih.get("otomatik_kur"), bool) and isinstance(tercih.get("istenen"), list)
     try:
