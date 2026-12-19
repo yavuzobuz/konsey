@@ -558,6 +558,10 @@
   .shbOge.aktif, .shbOge.aktif:hover { border-color:var(--g2) !important; background:rgba(0,255,102,.16) !important; color:var(--w) !important; font-weight:600; }
   .shbOgeAd { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .shbOgeSure { font-size:11px; color:var(--g2); flex:none; }
+  .shbOgeSil { display:none; flex:none; font-size:15px; line-height:1; padding:0 5px; border-radius:4px; color:var(--g2); cursor:pointer; }
+  .shbOgeSil:hover, .shbOgeSil:focus-visible { background:#ff4d4d; color:#000; outline:none; }
+  .shbOge:hover .shbOgeSil, .shbOge:focus-within .shbOgeSil { display:inline; }
+  .shbOge:hover .shbOgeSure, .shbOge:focus-within .shbOgeSure { display:none; }
   .shbDahaBtn { align-self:flex-start; background:transparent !important; border-color:transparent !important; font-size:12px; color:var(--g2); padding:4px 8px; }
   .shbDahaBtn:hover, .shbDahaBtn:focus-visible { background:rgba(0,255,102,.12) !important; color:var(--w) !important; }
   .shbYanAlt { margin-top:auto; padding-top:8px; border-top:1px solid var(--g3); }
@@ -3219,6 +3223,7 @@ function sohbetSayfaCiz(sonaKaydir = false) {
       <span class="nokta" style="flex:none"></span>
       <span class="shbOgeAd">${esc(ad)}</span>
       <span class="shbOgeSure">${esc(t)}</span>
+      ${aktifMi(u) ? "" : `<span class="shbOgeSil" role="button" tabindex="0" data-shb-sil="${esc(u.id)}" title="Sohbeti kalıcı olarak sil" aria-label="${esc(ad)} sohbetini sil">×</span>`}
     </button>`;
   };
   $("#shbCalisanBaslik").hidden = !calisanlar.length;
@@ -3314,7 +3319,18 @@ $("#shbGitKart")?.addEventListener("click", () => gorunumAyarla("kart"));
 $("#shbGitEditor")?.addEventListener("click", () => gorunumAyarla("editor"));
 $("#shbGitMcp")?.addEventListener("click", () => gorunumAyarla("mcp"));
 $("#shbDahaBtn")?.addEventListener("click", () => { shbLimit += 15; sohbetSayfaCiz(); });
+const shbListedenSil = id => {
+  const u = son && [...son.uyeler, ...(son.oturumlar || []), ...panelOturumKartlari()].find(x => x.id === id);
+  if (u) sohbetleriSil([u]);
+};
+$("#sohbetSayfa")?.addEventListener("keydown", e => {
+  const sil = e.target.closest?.("[data-shb-sil]");
+  if (sil && (e.key === "Enter" || e.key === " " || e.key === "Delete")) { e.preventDefault(); e.stopPropagation(); shbListedenSil(sil.dataset.shbSil); }
+  else if (e.key === "Delete" && e.target.matches?.(".shbOge[data-shb-ac]")) { e.preventDefault(); shbListedenSil(e.target.dataset.shbAc); }
+});
 $("#sohbetSayfa")?.addEventListener("click", e => {
+  const sil = e.target.closest("[data-shb-sil]");
+  if (sil) { e.stopPropagation(); return shbListedenSil(sil.dataset.shbSil); }
   const ac = e.target.closest("[data-shb-ac]");
   if (ac) return sohbetAc(ac.dataset.shbAc);
   const orn = e.target.closest("[data-shb-ornek]");
