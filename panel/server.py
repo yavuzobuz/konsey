@@ -610,7 +610,10 @@ def kayit_yaz(sid, giris, sil=False):
 
 
 def _konsey_istem_oneki(mod, klasor):
-    return (f"/konsey {'İş modu' if mod == 'is' else 'Danışma modu'}. Çalışma klasörü: {klasor}\n\n"
+    return (f"/konsey {'İş modu' if mod == 'is' else 'Danışma modu'}. Çalışma klasörü: {klasor}\n"
+            "(Çalışma klasörü yalnız komutların çalıştığı ve dosyaların yazıldığı yerdir; incelenecek şey olmak zorunda değildir. "
+            "Kullanıcı 'bu proje/dosya/belge' derse: görevde ekli dosya veya klasör varsa onlar, yoksa çalışma klasörü kastedilmiştir; "
+            "hedef gerçekten belirsizse varsayma, kullanıcıya tek soru sor. Üyelere görev verirken kullanıcının isteğini ve ek yollarını aynen aktar.)\n\n"
             "Görev (kullanıcı konsey panelinden verdi):\n")
 
 
@@ -2309,13 +2312,13 @@ def _asil_gorev(gorev):
     for _ in range(12):
         if g.startswith("Önceki model/oturum (") and "\n=== ASIL GÖREV ===\n" in g:
             g = g.partition("\n=== ASIL GÖREV ===\n")[2]
-            for kes in ("\n\n=== ÖNCEKİ ADIMLARIN SON ÖZETİ ===", "\n\n=== KULLANICI EK NOTU ===", "\n\nUYARI: Bu görev SALT-OKUNUR", "\n\nYapılmış işleri tekrarlama;"):
+            for kes in ("\n\n=== SOHBET GEÇMİŞİ", "\n\n=== ÖNCEKİ ADIMLARIN SON ÖZETİ ===", "\n\n=== KULLANICI EK NOTU ===", "\n\nUYARI: Bu görev SALT-OKUNUR", "\n\nYapılmış işleri tekrarlama;"):
                 if kes in g:
                     g = g.partition(kes)[0]
             g = g.strip()
         elif g.startswith("Bu, süren bir sohbet") and "\n=== ÖNCEKİ GÖREV ===\n" in g:
             g = g.partition("\n=== ÖNCEKİ GÖREV ===\n")[2]
-            for kes in ("\n\n=== SENİN ÖNCEKİ ÇIKTIN", "\n\n=== KULLANICININ YENİ MESAJI ==="):
+            for kes in ("\n\n=== SOHBET GEÇMİŞİ", "\n\n=== SENİN ÖNCEKİ ÇIKTIN", "\n\n=== KULLANICININ YENİ MESAJI ==="):
                 if kes in g:
                     g = g.partition(kes)[0]
             g = g.strip()
@@ -2387,13 +2390,15 @@ def sohbet_gecmisi(item_id, butce=9000, yanit_sinir=1500):
     return "\n\n".join(reversed(secili))
 
 
-def devam_et(item_id, arac, model, ek_not="", efor="", ek_izin=None):
+def devam_et(item_id, arac, model, ek_not="", efor="", ek_izin=None, ekler=None, md_cevir=True):
     dogrula(arac in ARACLAR, "geçersiz araç")
     efor = efor_dogrula(arac, efor)
     model = str(model or "").strip()
     dogrula(MODEL_ID.match(model), "geçersiz model kimliği")
     ek_not = str(ek_not or "").strip()
     dogrula(len(ek_not) <= 5000, "ek not çok uzun")
+    if ekler:  # model değiştirirken eklenen dosyalar da yeni modele gitsin (eskiden yok sayılıyordu)
+        ek_not = ekleri_birlestir(ek_not, ekler, md_cevir=bool(md_cevir), dosya_butce=4000, toplam_butce=8000)
     k = kayit_bul(item_id)
     salt_oku = bool(k.get("salt_oku"))
     onceki = str(item_id).strip()  # yeni kart eski kartın devamı: panel ikisini tek zincirde gösterir
@@ -4803,7 +4808,8 @@ class H(BaseHTTPRequestHandler):
                 return self.gonder(200, {"tamam": True, **izin_ver(d.get("id", ""), d.get("secimler"), bool(d.get("kalici")))})
             elif self.path == "/api/devam":
                 return self.gonder(200, {"tamam": True, **devam_et(
-                    d.get("id", ""), d.get("arac", ""), d.get("model", ""), d.get("ek_not", ""), d.get("efor", ""))})
+                    d.get("id", ""), d.get("arac", ""), d.get("model", ""), d.get("ek_not", ""), d.get("efor", ""),
+                    ekler=d.get("ekler"), md_cevir=bool(d.get("md_cevir", True)))})
             elif self.path == "/api/onboarding-bitti":
                 KOK.mkdir(exist_ok=True)
                 ONBOARDING.write_text(json.dumps({"zaman": time.time()}), encoding="utf-8")
@@ -5729,6 +5735,11 @@ def test():
     assert kd["var"] and kd["tur"] == "klasor"
     assert not ek_yol_dogrula("Z:\\olmayan_12345")["var"]
     assert "=== EKLİ DOSYA VE KLASÖRLER ===" in ekleri_birlestir("analiz et", [{"yol": str(Path(__file__))}])
+    # hedef belirsizliği: ek başlığı ve çalışma klasörü ifadesi modele "bu proje"yi doğru çözdürür
+    assert "özellikle ekledi" in ekleri_birlestir("analiz et", [{"yol": str(Path(__file__))}]) and "yalnız komutların çalıştığı" in _konsey_istem_oneki("is", "C:/x")
+    # sohbet geçmişi "asıl görev"e sızmaz (devam sarmalayıcısı ve süren sohbet sarmalayıcısı)
+    assert _asil_gorev("Önceki model/oturum (a:b) yarıda kaldı.\nÇalışma klasörü: x\n\n=== ASIL GÖREV ===\nAna iş\n\n=== SOHBET GEÇMİŞİ (önceki turlar) ===\n[1] eski\n\nYapılmış işleri tekrarlama; bitir") == "Ana iş"
+    assert _asil_gorev("Bu, süren bir sohbet.\n\n=== ÖNCEKİ GÖREV ===\nAna iş\n\n=== SOHBET GEÇMİŞİ (daha önceki turlar) ===\n[1] eski\n\n=== SENİN ÖNCEKİ ÇIKTIN (son kısım) ===\nx") == "Ana iş"
     md = skill_md_olustur("deneme-skill", "Test açıklaması: gerektiğinde kullan.", "# Başlık\n\n## Adımlar\n1. Kontrol et\n\n## Kurallar\n- Onay al")
     fm, gv = skill_govde_ayir(md)
     assert fm.get("name") == "deneme-skill" and "Test açıklaması" in fm.get("description", "") and "# Başlık" in gv

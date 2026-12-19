@@ -59,6 +59,8 @@ Yukarıdaki tablo varsayılan takımdır. `takim.json`'daki üyenin `rol` değer
 - Bağımlı parçalar sırayla verilir (önce A biter, sonra B başlar).
 
 ### 2. Görev metni
+**Önce hedefi doğru belirle:** Çalışma klasörü incelenen şey olmak zorunda değildir. Kullanıcının isteğinde ekli dosya/klasör (`=== EKLİ DOSYA VE KLASÖRLER ===`) varsa "bu proje/dosya" onları kasteder; üyelere kullanıcının asıl isteğini ve ek yollarını aynen aktar, kendi yorumunla yeniden yazma. Hedef gerçekten belirsizse varsayma, tek soru sor.
+
 Her üyeye: amaç, bağlam (dosya yolları, kısıtlar, AGENTS.md gibi kural dosyaları), dokunabileceği dosyalar, yasaklar, "bitti" tanımı ve istenen kısa rapor biçimi. Üyeler konuşma geçmişini görmez; metin tek başına anlaşılır olmalı. Kullanıcıya ait gizli bilgi (e-posta, anahtar, şifre) görev metnine konmaz.
 
 ### 3. Çalıştır (bağımsız olanlar aynı turda, paralel)

@@ -3438,8 +3438,8 @@ async function shbGonder() {
       const yeniArac = $("#shbArac").value, yeniModel = $("#shbModel").value.trim();
       const modelDegisti = shbModelKullaniciDegistirdi && yeniModel && (yeniArac !== u.arac || yeniModel !== u.model);
       let r;
-      if (modelDegisti && !shbEkler.length) {
-        r = await post("/api/devam", {id: u.id, arac: yeniArac, model: yeniModel, efor: $("#shbEfor").hidden ? "" : $("#shbEfor").value, ek_not: mesaj});
+      if (modelDegisti) {
+        r = await post("/api/devam", {id: u.id, arac: yeniArac, model: yeniModel, efor: $("#shbEfor").hidden ? "" : $("#shbEfor").value, ek_not: mesaj, ekler: shbEkler, md_cevir: !!ekMdCevirEl?.checked});
       } else {
         r = await post("/api/mesaj", {id: u.id, mesaj, ekler: shbEkler, md_cevir: !!ekMdCevirEl?.checked});
       }
