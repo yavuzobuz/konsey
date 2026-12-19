@@ -1676,5 +1676,5 @@ def ekleri_md_birlestir(
         gorev = "Ekli dosya/klasörleri incele."
     return (gorev + "\n\n=== EKLİ DOSYA VE KLASÖRLER ===\n"
             "(Kullanıcı bunları göreve özellikle ekledi; 'bu proje/belge/dosya' ifadesi çoğunlukla bunları kasteder. "
-            "Yanıtlamadan önce aç ve incele. Okunamıyorsa (ör. taranmış/vektör PDF) bunu açıkça söyle; çalışma klasörünü onun yerine inceleme.)\n"
+            "Ekleri yanıtlamadan önce aç ve incele. Metin çıkarılamazsa sayfaları görüntü olarak incele veya OCR dene. Okuyamazsan açıkça bildir. Çalışma klasörünü onun yerine inceleme.)\n"
             + "\n\n".join(satirlar))

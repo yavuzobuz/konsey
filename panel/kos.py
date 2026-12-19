@@ -12,6 +12,32 @@ KOK = Path.home() / ".konsey"
 RUNS = KOK / "runs"
 
 
+def son_yanit_ayikla(arac, ham, durum="bitti"):
+    """CLI çıktısından saklanabilir son yanıtı ayıklar."""
+    if durum == "hata" or not ham or arac not in ("agy", "openrouter", "codex", "opencode"):
+        return ""
+    metin = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", ham).replace("\r\n", "\n").replace("\r", "\n").strip()
+    hata_onekleri = ("jetski: no output produced", "ERROR:", "HTTP 4", "HTTP 5", "Traceback ")
+    if metin.startswith(hata_onekleri):
+        return ""
+    if arac == "codex":
+        tokenlar = list(re.finditer(r"(?m)^tokens used\s*\n\s*[\d.,]+(?:\s*\n|\Z)", metin))
+        if tokenlar:
+            metin = metin[tokenlar[-1].end():].strip()
+        else:
+            yanitlar = list(re.finditer(r"(?m)^codex\s*\n", metin))
+            if yanitlar:
+                metin = re.split(r"(?m)^(?:exec|tokens used|thinking|user)\s*$", metin[yanitlar[-1].end():], maxsplit=1)[0].strip()
+        if metin.startswith(("WARNING:", "OpenAI Codex v", "workdir:")):
+            return ""
+    elif arac == "opencode":
+        metin = re.sub(r"^\s*>\s+[^\n]+\n", "", metin, count=1).strip()
+    if metin.startswith(hata_onekleri):
+        return ""
+    metin = re.sub(r"(?im)^.*data:image/[^;\s]+;base64,.*$|^\s*[A-Za-z0-9+/]{100,}={0,2}[ \t]*$", "", metin)
+    return metin.strip()[:24000]
+
+
 class DogrulamaHatasi(AssertionError):
     pass
 
@@ -40,6 +66,7 @@ def yaz_atomik(yol, metin):
 def takim_oku():
     p = KOK / "takim.json"
     if not p.exists():
+        KOK.mkdir(parents=True, exist_ok=True)
         shutil.copy(Path(__file__).with_name("takim.varsayilan.json"), p)
     d = json.loads(p.read_text(encoding="utf-8"))
     return d["takimlar"][d["aktif"]]["uyeler"], d.get("klasor") or os.getcwd()
@@ -327,7 +354,15 @@ def agy_konusma_eslestir_ve_redler(klasor, gorev, bas, bit, pre_snap, dizin=None
 
 def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma=""):
     """konusma: aynı işin önceki turunun sohbet kimliği; verilirse yeni sohbet açılmaz, o sohbet sürdürülür (Agy --conversation, Codex exec resume)."""
-    exe = cli_bul(uye["arac"]) or uye["arac"]
+    model = uye.get("model")
+    efor_degeri = uye.get("efor", "")
+    dogrula(isinstance(model, str) and re.fullmatch(r"[\w\-.:/]{1,80}", model), "geçersiz model")
+    dogrula(isinstance(efor_degeri, str) and (not efor_degeri or re.fullmatch(r"[\w\-.:/]{1,80}", efor_degeri)), "geçersiz efor")
+    exe = cli_bul(uye["arac"])
+    if uye["arac"] in ("agy", "opencode"):
+        dogrula(exe and Path(exe).suffix.lower() not in (".cmd", ".bat"),
+                "Görev argümanını güvenle aktarmak için .exe CLI gereklidir.")
+    exe = exe or uye["arac"]
     if uye["arac"] == "codex":
         efor = ["-c", f'model_reasoning_effort="{uye["efor"]}"'] if uye.get("efor") else []
         for k in ek_izin:  # kullanıcının kartta onayladığı MCP araçları, yalnız bu koşu için
@@ -346,6 +381,7 @@ def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma=""):
         sohbet = ["--conversation", konusma] if konusma else []
         return [exe, "--model", uye["model"], *efor, *sohbet, *ayar, *log, "-p=" + gorev], None
     if uye["arac"] == "opencode":
+        dogrula(not gorev.startswith("-"), "OpenCode görevi tire ile başlayamaz.")
         return [exe, "run", "-m", f"opencode/{uye['model']}", gorev], None
     sys.exit(f"'{uye['ad']}' bir CLI üyesi değil (arac={uye['arac']}); Claude üyeleri Agent aracıyla çağrılır.")
 
@@ -428,6 +464,12 @@ def api_calistir(uye, gorev, klasor, meta, yaz):
     (klasor / "out.log").write_bytes(veri_b)
     sys.stdout.buffer.write(veri_b); sys.stdout.buffer.flush()
     meta.update(bitis=time.time(), kod=kod, durum="bitti" if kod == 0 else "hata")
+    if kod == 0:
+        son_yanit = son_yanit_ayikla(saglayici, cikti)
+        if son_yanit:
+            meta["son_yanit"] = son_yanit
+            if isinstance(meta.get("turlar"), list) and meta["turlar"] and isinstance(meta["turlar"][-1], dict):
+                meta["turlar"][-1]["yanit"] = meta["son_yanit"][:24000]
     yaz()
     return kod
 
@@ -509,6 +551,15 @@ def main(argv):
         meta["onceki"] = onceki_arg
         meta["previous_run_id"] = onceki_arg
     mp = klasor / "meta.json"
+    if mp.exists():
+        try:
+            eski = json.loads(mp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            eski = {}
+        if isinstance(eski, dict):
+            for alan in ("ozgun_gorev", "ekler", "turlar", "parent_run_id", "root_run_id"):
+                if alan in eski:
+                    meta.setdefault(alan, eski[alan])
 
     def yaz():
         yaz_atomik(mp, json.dumps(meta, ensure_ascii=False, indent=1))
@@ -612,6 +663,12 @@ def main(argv):
             kod = kod or 1  # Codex bu durumda 0 döner; iş yapılmadığı için kart "bitti" değil "hata" olsun
     meta.update(bitis=time.time(), kod=kod,
                 durum="durduruldu" if (klasor / "DUR").exists() else ("bitti" if kod == 0 else "hata"))
+    if kod == 0 and (klasor / "out.log").exists():
+        son_yanit = son_yanit_ayikla(uye["arac"], (klasor / "out.log").read_text(encoding="utf-8", errors="replace"), meta["durum"])
+        if son_yanit:
+            meta["son_yanit"] = son_yanit
+            if isinstance(meta.get("turlar"), list) and meta["turlar"] and isinstance(meta["turlar"][-1], dict):
+                meta["turlar"][-1]["yanit"] = meta["son_yanit"][:24000]
     yaz()
     return kod
 

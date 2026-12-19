@@ -13,7 +13,7 @@ NOT = KOK / "mudahale.md"
 NOT_JSON = KOK / "mudahale.json"
 DURUM = KOK / "iletim.json"
 BASLATILAN = KOK / "baslatilan.json"
-ISARET = ('"skill":"konsey"', '"skill": "konsey"', "<command-name>/konsey", "/konsey ")
+ISARET = ("<command-name>/konsey", "/konsey ")
 
 
 def _oku(yol, varsayilan):
@@ -77,6 +77,8 @@ def _durum_yaz(durum):
 def konsey_mu(durum, oturum, transcript):
     """Ana oturum dökümünde konsey çağrısı var mı; yalnız yeni eklenen baytları tarar."""
     k = durum.setdefault("oturumlar", {}).setdefault(oturum, {"konsey": False, "bayt": 0})
+    if not k.get("jsonl"):
+        k.update(konsey=False, bayt=0, jsonl=True)
     baslatilan = _oku(BASLATILAN, {})
     if baslatilan.get(oturum, {}).get("tek") is True:
         k["konsey"] = False
@@ -92,10 +94,38 @@ def konsey_mu(durum, oturum, transcript):
     if not transcript.exists():
         return False
     with open(transcript, "rb") as f:
-        f.seek(max(0, k["bayt"] - 64))
-        parca = f.read().decode("utf-8", "replace")
-        k["bayt"] = f.tell()
-    k["konsey"] = any(i in parca for i in ISARET)
+        f.seek(k["bayt"])
+        while satir := f.readline():
+            try:
+                kayit = json.loads(satir)
+            except (ValueError, UnicodeError):
+                if not satir.endswith(b"\n"):
+                    break  # Henüz tamamlanmamış satırı sonraki çağrıda tekrar oku.
+                k["bayt"] = f.tell()
+                continue
+            k["bayt"] = f.tell()
+            if not isinstance(kayit, dict):
+                continue
+            mesaj = kayit.get("message")
+            if not isinstance(mesaj, dict):
+                continue
+            icerik = mesaj.get("content")
+            bloklar = [{"type": "text", "text": icerik}] if isinstance(icerik, str) else icerik
+            if not isinstance(bloklar, list):
+                continue
+            for blok in bloklar:
+                if not isinstance(blok, dict):
+                    continue
+                if kayit.get("type") == mesaj.get("role") == "user" and blok.get("type") == "text":
+                    metin = blok.get("text")
+                    if isinstance(metin, str) and (metin.strip() == "/konsey" or any(i in metin for i in ISARET)):
+                        k["konsey"] = True
+                elif kayit.get("type") == mesaj.get("role") == "assistant" and blok.get("type") == "tool_use" and blok.get("name") == "Skill":
+                    girdi = blok.get("input")
+                    if isinstance(girdi, dict) and girdi.get("skill") == "konsey":
+                        k["konsey"] = True
+            if k["konsey"]:
+                break
     return k["konsey"]
 
 

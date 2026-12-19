@@ -52,6 +52,8 @@ Yukarıdaki tablo varsayılan takımdır. `takim.json`'daki üyenin `rol` değer
 
 ## A. İş modu (kullanıcı bir iş istediğinde)
 
+Kullanıcı fikir, öneri, görüş, değerlendirme veya analiz istediğinde, panelden **İş modu** seçilmiş olsa bile Kontrolcü tek başına yanıt vermez; aktif takım üyelerine B. Danışma modu kapsamında salt okunur ve paralel olarak danışır. Hiç üye çalıştırmadan "danıştım" demez veya Konsey görevini tek başına kapatmaz.
+
 ### 1. Böl ve ata
 - Ana işi Sonnet'e ver. İş tek parçaysa yalnız Sonnet yeter; Codex/Agy'ye zorla iş uydurma.
 - Ana işten bağımsız yürüyebilen parçaları belirle: teknik/kod parçası → Codex, araştırma/taslak/fikir → Agy.
@@ -83,6 +85,8 @@ Uzun/özel karakterli görevler scratchpad'e `.txt` olarak yazılıp oradan ilet
 - Commit/push, yayın, gönderim gibi dışa dönük adımlar kullanıcının mevcut kurallarına tabidir.
 
 ## B. Danışma modu (kullanıcı görüş/karar istediğinde)
+Kullanıcı fikir, öneri, görüş, değerlendirme veya analiz istediğinde, panelde İş modu seçili olsa bile bu süreç uygulanır: Kontrolcü aktif takım üyelerini salt okunur ve paralel çalıştırır. Hiç üye çalıştırmadan "danıştım" demez veya Konsey görevini tek başına kapatmaz.
+
 1. Soruyu tek görev metnine çevir; sonuç değiştirecek belirsizlik varsa tek soru sor.
 2. Danışma modunda Claude üyesi **Opus**'tur (`Agent`, `model: "opus"`); Sonnet yalnız İş modunda ana işçidir. Opus, Codex (`--salt-oku`) ve Agy'ye aynı metni paralel gönder; ekle: "Bağımsız görüşünü ver: öneri, gerekçe, riskler, itirazlar. Kısa ve net ol. Dosya oluşturma/değiştirme."
 3. Opus görüşleri karşılaştırır: ortak noktalar, çelişkiler, dayanaksız iddialar; tek uygulanabilir karar.

@@ -20,6 +20,8 @@ RUNS = KOK / "runs"
 TAKIM = KOK / "takim.json"
 EK_MODELLER = KOK / "modeller.json"
 ANAHTARLAR = KOK / "anahtarlar.json"
+_anahtar_kilit = threading.Lock()
+_ek_model_kilit = threading.Lock()
 IMAP_DOSYA = KOK / "imap.json"
 _imap_kilit = threading.Lock()
 _izin_kilit = threading.Lock()  # izin_ver: kontrol→bayrak→başlatma tek adım (çift tıklama/iki pencere yarışı)
@@ -412,7 +414,7 @@ def cli_metin_ayikla(arac, ham, durum="bitti"):
     if not metin or metin.startswith(("jetski: no output produced", "ERROR:", "HTTP 4", "HTTP 5", "Traceback ")):
         return ""
     if arac == "codex":
-        eslesmeler = list(re.finditer(r"(?m)^tokens used\s*\n\s*[\d.,]+\s*\n", metin))
+        eslesmeler = list(re.finditer(r"(?m)^tokens used\s*\n\s*[\d.,]+(?:\s*\n|\Z)", metin))
         if eslesmeler:
             metin = metin[eslesmeler[-1].end():].strip()
         else:
@@ -614,6 +616,7 @@ def _konsey_istem_oneki(mod, klasor):
             "(Çalışma klasörü yalnız komutların çalıştığı ve dosyaların yazıldığı yerdir; incelenecek şey olmak zorunda değildir. "
             "Kullanıcı 'bu proje/dosya/belge' derse: görevde ekli dosya veya klasör varsa onlar, yoksa çalışma klasörü kastedilmiştir; "
             "hedef gerçekten belirsizse varsayma, kullanıcıya tek soru sor. Üyelere görev verirken kullanıcının isteğini ve ek yollarını aynen aktar.)\n\n"
+            "Danışma modunda veya kullanıcı fikir, öneri, görüş, değerlendirme ya da analiz istediğinde (İş modu seçilmiş olsa bile), tek başına yanıt verme; SKILL.md Danışma süreciyle aktif takım üyelerine danışmak zorundasın.\n\n"
             "Görev (kullanıcı konsey panelinden verdi):\n")
 
 
@@ -645,7 +648,7 @@ def _bag_bul(item_id):
     return item_id, str(kayit.get("root_run_id") or item_id)
 
 
-def konsey_baslat(gorev, mod, klasor, model=None, ham_istem=False, efor="", onceki="", canli=True, kaynak="", salt_oku=False, parent_run_id="", root_run_id="", tek=False, resume_oturum=""):
+def konsey_baslat(gorev, mod, klasor, model=None, ham_istem=False, efor="", onceki="", canli=True, kaynak="", salt_oku=False, parent_run_id="", root_run_id="", tek=False, resume_oturum="", ozgun_gorev=None, ekler=None, tur_mesaji=None):
     """Claude'u canlı başlatır. Başsız çalışma yalnız canli=False ile seçilir.
     resume_oturum: aynı işin önceki turunun Claude CLI oturumu; verilirse yeni oturum açılmaz, kart yine yeni kimlik alır ama CLI o oturumu --resume ile sürdürür."""
     gorev = str(gorev).strip()
@@ -679,6 +682,7 @@ def konsey_baslat(gorev, mod, klasor, model=None, ham_istem=False, efor="", once
              **({"model": model} if model else {}), **({"efor": efor} if efor else {}), **({"onceki": onceki} if onceki else {}),
              **({"kaynak": kaynak} if kaynak else {}), **({"salt_oku": True} if salt_oku else {}),
              **({"claude_oturum": resume_oturum} if resume_oturum else {})}
+    giris.update(_tur_alanlari(gorev, "claude", model, ozgun_gorev, ekler, tur_mesaji, onceki))
     if onceki:
         giris.update(previous_run_id=onceki, parent_run_id=parent_run_id or onceki, root_run_id=root_run_id or onceki)
     else:
@@ -714,7 +718,7 @@ def konsey_baslat(gorev, mod, klasor, model=None, ham_istem=False, efor="", once
     return sid
 
 
-def tek_baslat(gorev, arac, model, klasor, salt_oku=False, efor="", canli=True, kaynak=""):
+def tek_baslat(gorev, arac, model, klasor, salt_oku=False, efor="", canli=True, kaynak="", ozgun_gorev=None, ekler=None):
     """Tek bir CLI/API aracı ve seçili modelle doğrudan görev başlatır."""
     gorev = str(gorev or "").strip()
     _istem_butce_kontrol(gorev)
@@ -725,9 +729,9 @@ def tek_baslat(gorev, arac, model, klasor, salt_oku=False, efor="", canli=True, 
     efor = efor_dogrula(arac, efor)
     if arac == "claude":
         sid = konsey_baslat(gorev, "danisma" if salt_oku else "is", klasor, model=model, ham_istem=True, efor=efor, canli=canli,
-                            salt_oku=bool(salt_oku), tek=True, **({"kaynak": kaynak} if kaynak else {}))  # tek=True: mudahale_hook.py bunu Konsey yayınından ayırır
+                            salt_oku=bool(salt_oku), tek=True, ozgun_gorev=ozgun_gorev, ekler=ekler, **({"kaynak": kaynak} if kaynak else {}))
         return {"id": "s:" + sid, "oturum": sid}
-    return _kos_baslat(f"{arac} (tek)", gorev, arac, model, klasor, rol="ana", oturum="", salt_oku=salt_oku, efor=efor, canli=canli)
+    return _kos_baslat(f"{arac} (tek)", gorev, arac, model, klasor, rol="ana", oturum="", salt_oku=salt_oku, efor=efor, canli=canli, ozgun_gorev=ozgun_gorev, ekler=ekler)
 
 
 def oturumlar(uyeler):
@@ -835,6 +839,8 @@ def plan_durumu_isle(kokler, uyeler):
         k["plan_durumu"] = {"planlanan": len(planlanan), "calisanlar": len(aktif), "bitenler": len(biten), "eksik_kalanlar": eksik,
                             "denetci_bekleniyor": bool(plan.get("denetci_bekleniyor")),
                             "denetci_calisti": any(u.get("rol") == "denetci" for u in cocuklar)}
+        if planlanan and not aktif and not biten and k.get("durum") not in AKTIF:
+            k["plan_durumu"].update(uye_calismadi=True, uyari="Konsey modunda başlatıldı ancak hiçbir aktif üye çalıştırılmadı.")
 
 
 def takim_oku():
@@ -923,15 +929,20 @@ _katalog = {}
 _agy_mcp = {"zaman": 0, "veri": None, "tamam": False, "onbellekten": False}
 
 
-def ek_modeller_oku():
+def ek_modeller_oku(siki=False):
     sonuc = {s: [] for s in EK_SAGLAYICILAR}
     try:
         veri = json.loads(EK_MODELLER.read_text(encoding="utf-8"))
+        if siki:
+            dogrula(isinstance(veri, dict), "modeller.json geçersiz")
         for s in EK_SAGLAYICILAR:
             if isinstance(veri.get(s), list):
                 sonuc[s] = veri[s]
-    except (OSError, ValueError):
+    except FileNotFoundError:
         pass
+    except (OSError, ValueError):
+        if siki:
+            raise
     return sonuc
 
 
@@ -944,30 +955,38 @@ def ek_model_ekle(saglayici, mid, ad="", aciklama="", api_url=""):
     dogrula(saglayici in EK_SAGLAYICILAR, "geçersiz sağlayıcı")
     mid = str(mid).strip()
     dogrula(MODEL_ID.match(mid), "geçersiz model kimliği")
-    veri = ek_modeller_oku()
-    liste = [m for m in veri[saglayici] if m.get("id") != mid]
-    kayit = {"id": mid, "ad": kisalt(str(ad).strip() or mid, 80), "aciklama": kisalt(str(aciklama).strip(), 220)}
-    if api_url and str(api_url).strip().startswith("https://"):
-        kayit["api_url"] = str(api_url).strip()
-    liste.insert(0, kayit)
-    veri[saglayici] = liste
-    ek_modeller_yaz(veri)
-    return veri
+    with _ek_model_kilit:
+        veri = ek_modeller_oku(siki=True)
+        liste = [m for m in veri[saglayici] if m.get("id") != mid]
+        kayit = {"id": mid, "ad": kisalt(str(ad).strip() or mid, 80), "aciklama": kisalt(str(aciklama).strip(), 220)}
+        if api_url and str(api_url).strip().startswith("https://"):
+            kayit["api_url"] = str(api_url).strip()
+        liste.insert(0, kayit)
+        veri[saglayici] = liste
+        ek_modeller_yaz(veri)
+        return veri
 
 
 def ek_model_sil(saglayici, mid):
     dogrula(saglayici in EK_SAGLAYICILAR, "geçersiz sağlayıcı")
-    veri = ek_modeller_oku()
-    veri[saglayici] = [m for m in veri[saglayici] if m.get("id") != mid]
-    ek_modeller_yaz(veri)
-    return veri
+    with _ek_model_kilit:
+        veri = ek_modeller_oku(siki=True)
+        veri[saglayici] = [m for m in veri[saglayici] if m.get("id") != mid]
+        ek_modeller_yaz(veri)
+        return veri
 
 
-def anahtar_oku():
+def anahtar_oku(siki=False):
     try:
         d = json.loads(ANAHTARLAR.read_text(encoding="utf-8"))
+        if siki:
+            dogrula(isinstance(d, dict), "anahtarlar.json geçersiz")
         return d if isinstance(d, dict) else {}
+    except FileNotFoundError:
+        return {}
     except (OSError, ValueError):
+        if siki:
+            raise
         return {}
 
 
@@ -994,15 +1013,16 @@ def anahtar_durum():
 
 def anahtar_kaydet(saglayici, anahtar):
     dogrula(saglayici in ANAHTAR_SAGLAYICILAR, "geçersiz sağlayıcı")
-    veri = anahtar_oku()
-    k = str(anahtar).strip()
-    if k:
-        veri[saglayici] = k
-    else:
-        veri.pop(saglayici, None)
-    KOK.mkdir(exist_ok=True)
-    yaz_atomik(ANAHTARLAR, json.dumps(veri, ensure_ascii=False, indent=1))
-    return anahtar_durum()
+    with _anahtar_kilit:
+        veri = anahtar_oku(siki=True)
+        k = str(anahtar).strip()
+        if k:
+            veri[saglayici] = k
+        else:
+            veri.pop(saglayici, None)
+        KOK.mkdir(exist_ok=True)
+        yaz_atomik(ANAHTARLAR, json.dumps(veri, ensure_ascii=False, indent=1))
+        return anahtar_durum()
 
 
 def _or_fiyat(pricing):
@@ -1318,6 +1338,8 @@ def surec_baslangici(pid):
         c, e, ker, u = (wintypes.FILETIME() for _ in range(4))
         if not k.GetProcessTimes(h, *map(ctypes.byref, (c, e, ker, u))):
             raise OSError(ctypes.get_last_error(), f"süreç {pid} zamanı okunamadı")
+        if e.dwHighDateTime or e.dwLowDateTime:
+            return None
         return ((c.dwHighDateTime << 32 | c.dwLowDateTime) - 116444736000000000) / 1e7
     finally:
         k.CloseHandle(h)
@@ -1335,6 +1357,19 @@ def _cli_meta_durdur(run_id, meta):
     yaz_atomik(RUNS / run_id / "meta.json", json.dumps(meta, ensure_ascii=False, indent=1))
 
 
+def _taskkill_denetle(pid, p=None):
+    try:
+        sonuc = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=10)
+    except subprocess.TimeoutExpired as e:
+        raise AssertionError(f"Süreç {pid} kapatma isteği zaman aşımına uğradı.") from e
+    if p is not None:
+        try:
+            p.wait(timeout=5)
+        except subprocess.TimeoutExpired as e:
+            raise AssertionError(f"Süreç {pid} hâlâ çalışıyor (taskkill kod {sonuc.returncode}).") from e
+    dogrula(p.poll() is not None if p is not None else surec_baslangici(pid) is None, f"Süreç {pid} hâlâ çalışıyor (taskkill kod {sonuc.returncode}).")
+
+
 def durdur(run_id):
     cli_meta = None
     if run_id.startswith("s:"):  # panelden başlatılan konsey oturumu
@@ -1348,14 +1383,6 @@ def durdur(run_id):
                 claude_canli.kayit_guncelle(sid, durum="durduruldu", durduruldu=True, bitis=time.time(), onay_bekleyen=[])
             return
         pid, kos_pid, basla = b.get("pid"), None, b.get("basla", 0)
-        with claude_canli.KAYIT_KILIT:
-            kayit = baslatilanlar()
-            if sid in kayit:
-                kayit[sid]["durduruldu"] = True
-                kayit[sid]["bitis"] = time.time()
-                yaz_atomik(BASLATILAN, json.dumps(kayit, ensure_ascii=False, indent=1))
-        if not pid:
-            return
     else:
         dogrula(re.match(r"^[\w\-]+$", run_id), "geçersiz id")
         mp = RUNS / run_id / "meta.json"
@@ -1370,32 +1397,32 @@ def durdur(run_id):
             return
         pid, kos_pid, basla = meta.get("pid"), meta.get("kos_pid"), meta.get("basla", 0)
         cli_meta = meta
+    if cli_meta is not None:
         (RUNS / run_id / "DUR").touch()
-        if not pid:
-            _cli_meta_durdur(run_id, cli_meta)
-            return
-    if os.name == "nt":  # /T: alt süreçleri (codex, agy) de kapat
+    if pid and os.name == "nt":  # /T: alt süreçleri (codex, agy) de kapat
         try:
             b = surec_baslangici(pid)
         except OSError as e:
             raise AssertionError(f"Süreç var ama okunamadı, kapatılmadı ({e}). Gerekirse terminalden Stop-Process ile kapat.")
-        if b is None:
-            if cli_meta is not None:
-                _cli_meta_durdur(run_id, cli_meta)
-            return  # süreç zaten yok
-        dogrula(surec_bu_calismanin_mi(pid, basla), "Süreç numarası artık başka bir programa ait (çalıştırma zaten bitmiş); hiçbir şey kapatılmadı.")
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
-        if cli_meta is not None:
-            if kos_pid and kos_pid != pid and surec_bu_calismanin_mi(kos_pid, basla):
-                subprocess.run(["taskkill", "/PID", str(kos_pid), "/T", "/F"], capture_output=True)
-            _cli_meta_durdur(run_id, cli_meta)
-    else:
+        if b is not None:
+            dogrula(surec_bu_calismanin_mi(pid, basla), "Süreç numarası artık başka bir programa ait (çalıştırma zaten bitmiş); hiçbir şey kapatılmadı.")
+            _taskkill_denetle(pid)
+        if kos_pid and kos_pid != pid and surec_bu_calismanin_mi(kos_pid, basla):
+            _taskkill_denetle(kos_pid)
+    elif pid:
         try:
             os.kill(pid, 15)
         except ProcessLookupError:
             pass
-        if cli_meta is not None:
-            _cli_meta_durdur(run_id, cli_meta)
+    if cli_meta is not None:
+        _cli_meta_durdur(run_id, cli_meta)
+    else:
+        with claude_canli.KAYIT_KILIT:
+            kayit = baslatilanlar()
+            if sid in kayit:
+                kayit[sid]["durduruldu"] = True
+                kayit[sid]["bitis"] = time.time()
+                yaz_atomik(BASLATILAN, json.dumps(kayit, ensure_ascii=False, indent=1))
 
 
 def kayitlari_sil(idler):
@@ -1900,7 +1927,8 @@ def _kurulum_isci_calis(otomatik_giris_ac):
     global _kurulum_surec
     while True:
         with _kurulum_lock:
-            if _kurulum_durdur_bayrak.is_set() or not _kurulum_durum["kuyruk"]:
+            if (_kurulum_durdur_bayrak.is_set() or not _kurulum_durum["kuyruk"]
+                    or (_kurulum_surec is not None and _kurulum_surec.poll() is None)):
                 _kurulum_durum["calisiyor"] = False
                 _kurulum_durum["aktif_id"] = ""
                 break
@@ -1923,15 +1951,52 @@ def _kurulum_isci_calis(otomatik_giris_ac):
                 hata_mesaj = f"{tanim['ad']} için otomatik kurulum aracı bulunamadı ({tanim['kaynak']})."
             else:
                 bayrak = (subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
-                p = subprocess.Popen(tanim["kur_cmd"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, env=_temiz_env(), creationflags=bayrak)
                 with _kurulum_lock:
-                    _kurulum_surec = p
-                for satir in p.stdout:
                     if _kurulum_durdur_bayrak.is_set():
-                        break
-                    _kurulum_log_ekle(bid, satir.decode("utf-8", "replace"))
-                kod = p.wait()
+                        raise AssertionError("Kurulum iptal edildi.")
+                    p = subprocess.Popen(tanim["kur_cmd"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, env=_temiz_env(), creationflags=bayrak)
+                    _kurulum_surec = p
+
+                okuma_dur = threading.Event()
+
+                def oku(p=p, bid=bid, dur=okuma_dur):
+                    tampon = b""
+                    with p.stdout:
+                        while not dur.is_set():
+                            hazir = _boru_hazir_bayt(p.stdout)
+                            if hazir is not None and hazir < 0:
+                                break
+                            if hazir == 0:
+                                dur.wait(0.03)
+                                continue
+                            blok = p.stdout.read1(65536 if hazir is None else min(hazir, 65536))
+                            if not blok:
+                                break
+                            *satirlar, tampon = (tampon + blok).split(b"\n")
+                            for satir in satirlar:
+                                _kurulum_log_ekle(bid, satir.decode("utf-8", "replace"))
+                            if len(tampon) > 65536:
+                                _kurulum_log_ekle(bid, tampon.decode("utf-8", "replace"))
+                                tampon = b""
+                        if tampon:
+                            _kurulum_log_ekle(bid, tampon.decode("utf-8", "replace"))
+
+                okuyucu = threading.Thread(target=oku, daemon=True)
+                okuyucu.start()
+                try:
+                    kod = p.wait(timeout=900)
+                except subprocess.TimeoutExpired:
+                    if os.name == "nt":
+                        _taskkill_denetle(p.pid, p)
+                    else:
+                        p.kill()
+                        p.wait(timeout=5)
+                    raise AssertionError("Kurulum 15 dakika içinde tamamlanmadı.")
+                finally:
+                    okuyucu.join(timeout=3)
+                    okuma_dur.set()
+                    okuyucu.join(timeout=1)
                 with _kurulum_lock:
                     _kurulum_surec = None
                 yol_tazele()
@@ -1945,7 +2010,8 @@ def _kurulum_isci_calis(otomatik_giris_ac):
             _kurulum_log_ekle(bid, f"HATA: {hata_mesaj}")
         finally:
             with _kurulum_lock:
-                _kurulum_surec = None
+                if _kurulum_surec is not None and _kurulum_surec.poll() is not None:
+                    _kurulum_surec = None
 
         yol_tazele()
         _sistem["veri"] = None
@@ -1954,8 +2020,9 @@ def _kurulum_isci_calis(otomatik_giris_ac):
         if _kurulum_durdur_bayrak.is_set():
             with _kurulum_lock:
                 if bid in _kurulum_durum["maddeler"]:
-                    _kurulum_durum["maddeler"][bid]["durum"] = "eksik"
-                    _kurulum_durum["maddeler"][bid]["mesaj"] = "Kullanıcı tarafından durduruldu."
+                    yasiyor = _kurulum_surec is not None and _kurulum_surec.poll() is None
+                    _kurulum_durum["maddeler"][bid]["durum"] = "hata" if yasiyor else "eksik"
+                    _kurulum_durum["maddeler"][bid]["mesaj"] = "Kurulum süreci hâlâ çalışıyor." if yasiyor else "Kullanıcı tarafından durduruldu."
             continue
 
         if basarili:
@@ -2001,6 +2068,8 @@ def bagimlilik_kur_baslat(hedefler=None, otomatik_giris_ac=True):
             temiz.insert(0, "node")
 
     with _kurulum_lock:
+        dogrula(not (_kurulum_durum["calisiyor"] and _kurulum_durdur_bayrak.is_set()), "Önceki kurulumun durması bekleniyor.")
+        dogrula(_kurulum_surec is None or _kurulum_surec.poll() is not None or _kurulum_durum["calisiyor"], "Önceki kurulum süreci hâlâ çalışıyor.")
         _kurulum_durdur_bayrak.clear()
         for bid in temiz:
             if bid not in _kurulum_durum["kuyruk"] and bid != _kurulum_durum["aktif_id"]:
@@ -2020,9 +2089,13 @@ def bagimlilik_kur_durdur():
         p = _kurulum_surec
     if p is not None and p.poll() is None:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+            _taskkill_denetle(p.pid, p)
         else:
             p.terminate()
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired as e:
+                raise AssertionError("Kurulum süreci hâlâ çalışıyor.") from e
     _kurulum_log_ekle("sistem", "Kurulum durduruldu.")
     return bagimlilik_durum_getir()
 
@@ -2164,6 +2237,10 @@ def alt_isle(kartlar):
             u["alt_hata"] = u.get("alt_hata", 0) + (k.get("durum") == "hata")
 
 
+def _kayit_cwd(yol):
+    return {"ham_cwd": yol or "", "cwd": yol if yol and os.path.isdir(yol) else ""}
+
+
 def kayit_bul(item_id):
     item_id = str(item_id or "").strip()
     if item_id.startswith("s:"):
@@ -2186,7 +2263,7 @@ def kayit_bul(item_id):
             "canli": bool(b and b.get("canli")),
             "salt_oku": bool(b and (b.get("salt_oku") or b.get("mod") == "danisma")),
             "oturum": sid,
-            "cwd": _cwd_gecerli((b.get("klasor") if b else None) or (_jsonl_cwd(jp) if jp else "")),
+            **_kayit_cwd(b.get("klasor") if b else (_jsonl_cwd(jp) if jp else "")),
             "gorev": (b.get("gorev") if b else None) or (ilk_gorev(jp) if jp else ""),
             "olaylar": ev,
         }
@@ -2207,7 +2284,7 @@ def kayit_bul(item_id):
             "model": m.get("model") or m.get("pickedEffortModel") or "?",
             "salt_oku": False,
             "oturum": oturum,
-            "cwd": _cwd_gecerli(_jsonl_cwd(jp) or (_jsonl_cwd(ana) if ana.exists() else "")),
+            **_kayit_cwd(_jsonl_cwd(jp) or (_jsonl_cwd(ana) if ana.exists() else "")),
             "gorev": ilk_gorev(jp),
             "olaylar": olaylar(kuyruk(jp), 20),
         }
@@ -2226,7 +2303,7 @@ def kayit_bul(item_id):
         "rol": m.get("rol") if m.get("rol") in ROLLER else "yan",
         "canli": bool(m.get("canli")),
         "salt_oku": bool(m.get("salt_oku")) or (m.get("rol") in SALT_OKU_ROLLER),
-        "cwd": _cwd_gecerli(m.get("cwd", "")),
+        **_kayit_cwd(m.get("cwd", "")),
         "gorev": m.get("gorev", ""),
         "olaylar": [{"ts": "", "tur": "log", "metin": s[:300]} for s in satirlar],
     }
@@ -2239,7 +2316,7 @@ def _sunucu_basla():
         return 0
 
 
-def _kos_baslat(uye_ad, gorev, arac, model, cwd, rol="yan", oturum="", salt_oku=False, efor="", ek_izin=None, onceki="", canli=False, parent_run_id="", root_run_id="", uye_id="", takim_anlik=None, konusma=""):
+def _kos_baslat(uye_ad, gorev, arac, model, cwd, rol="yan", oturum="", salt_oku=False, efor="", ek_izin=None, onceki="", canli=False, parent_run_id="", root_run_id="", uye_id="", takim_anlik=None, konusma="", ozgun_gorev=None, ekler=None, tur_mesaji=None):
     efor = efor_dogrula(arac, efor)
     canli = bool(canli) and arac == "codex"
     konusma = str(konusma or "") if arac in ("agy", "codex") and re.match(r"^[\w\-]{8,80}$", str(konusma or "")) else ""
@@ -2260,6 +2337,7 @@ def _kos_baslat(uye_ad, gorev, arac, model, cwd, rol="yan", oturum="", salt_oku=
         "takim_anlik": takim_anlik if takim_anlik is not None else takim_anlik_al(),
         **({"uye_id": str(uye_id)} if uye_id else {}),
     }
+    meta0.update(_tur_alanlari(gorev, arac, model, ozgun_gorev, ekler, tur_mesaji, onceki))
     yaz_atomik(rdir / "meta.json", json.dumps(meta0, ensure_ascii=False, indent=1))
     if canli:
         try:
@@ -2331,10 +2409,10 @@ def _tur_mesaji(gorev):
     """Bir turun kartındaki istemden kullanıcının o turda yazdığı kısmı çıkarır (sarmalayıcı metni atılır)."""
     g = str(gorev or "").strip()
     if "=== KULLANICININ YENİ MESAJI ===\n" in g:
-        return g.rpartition("=== KULLANICININ YENİ MESAJI ===\n")[2].strip()
+        return g.rpartition("=== KULLANICININ YENİ MESAJI ===\n")[2].partition("\n=== KORUNAN EKLER ===")[0].strip()
     if g.startswith("Önceki model/oturum ("):
         not_ = g.partition("=== KULLANICI EK NOTU ===\n")[2]
-        for kes in ("\n\nUYARI: Bu görev SALT-OKUNUR", "\n\nYapılmış işleri tekrarlama;"):
+        for kes in ("\n\nUYARI: Bu görev SALT-OKUNUR", "\n\nYapılmış işleri tekrarlama;", "\n=== KORUNAN EKLER ==="):
             not_ = not_.partition(kes)[0]
         return not_.strip()
     return g if not g.startswith("Bu, süren bir sohbet") else ""
@@ -2343,6 +2421,8 @@ def _tur_mesaji(gorev):
 def _tur_yaniti(kid, kayit, ust=None):
     """Bir turun son yanıtı: koşu kartında kayıtlı/ayıklanmış çıktı; Claude kartında kendi zaman penceresindeki son 'dedi'."""
     try:
+        if kayit.get("son_yanit"):
+            return str(kayit["son_yanit"])
         if kid.startswith("s:"):
             yollar = glob.glob(str(PROJ / "*" / f"{cli_oturum(kid[2:], kayit)}.jsonl"))
             if not yollar:
@@ -2350,44 +2430,140 @@ def _tur_yaniti(kid, kayit, ust=None):
             satirlar = pencere_satirlari(kuyruk(yollar[0]), (kayit.get("basla") or 0) - 2, ust)
             dedi = [o["metin"] for o in olaylar(satirlar, 60) if o["tur"] == "dedi"]
             return dedi[-1] if dedi else ""
-        if kayit.get("son_yanit"):
-            return str(kayit["son_yanit"])
         log = RUNS / kid / "out.log"
         return (cli_metin_ayikla(kayit.get("arac", ""), "\n".join(kuyruk(log, 160_000)), kayit.get("durum", "")) or "") if log.exists() else ""
     except (OSError, ValueError):
         return ""
 
 
+def _ek_kayitlari(ekler):
+    sonuc = {}
+    for ek in ekler or []:
+        e = ek if isinstance(ek, dict) else {"yol": ek}
+        if isinstance(e.get("yol"), str) and e["yol"]:
+            sonuc[e["yol"]] = e
+    return list(sonuc.values())
+
+
+def _zincir_ekleri(item_id):
+    yollar = []
+    for _, k in reversed(_zincir_kayitlari(item_id)):
+        yollar.extend(e["yol"] for e in _ek_kayitlari(k.get("ekler")))
+        for t in k.get("turlar") or []:
+            yollar.extend(e["yol"] for e in _ek_kayitlari(t.get("ekler")))
+    return list(dict.fromkeys(yollar))
+
+
+def _tur_alanlari(gorev, arac, model, ozgun_gorev=None, ekler=None, tur_mesaji=None, onceki=""):
+    yeni = _ek_kayitlari(ekler)
+    tum = _ek_kayitlari([*_zincir_ekleri(onceki), *yeni]) if onceki else yeni
+    return {"ozgun_gorev": _asil_gorev(gorev) if ozgun_gorev is None else ozgun_gorev,
+            "ekler": tum, "turlar": [{"kullanici": _tur_mesaji(gorev) if tur_mesaji is None else tur_mesaji,
+            "ekler": [e["yol"] for e in yeni], "yanit": "", "arac": arac, "model": model or "", "ts": time.time()}]}
+
+
+def _claude_jsonl_turlar(satirlar):
+    turlar = []
+    for satir in satirlar:
+        try:
+            m = json.loads(satir) if isinstance(satir, str) else satir
+            c = m.get("message", {}).get("content", "")
+            metin = c if isinstance(c, str) else "\n".join(b.get("text", "") for b in c if b.get("type") == "text")
+            if not metin:
+                continue
+            if m.get("type") == "user":
+                turlar.append({"kullanici": _tur_mesaji(metin), "yanit": "", "ekler": [], "arac": "claude"})
+            elif m.get("type") == "assistant" and turlar:
+                turlar[-1]["yanit"] = "\n".join(filter(None, [turlar[-1]["yanit"], metin]))
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return turlar
+
+
 def sohbet_gecmisi(item_id, butce=9000, yanit_sinir=1500):
     """Zincirdeki her turun kullanıcı mesajı + yanıtı, eskiden yeniye; bütçe aşılırsa en eski turlar düşer (son tur tam kalır).
     Araç/model değişince yeni oturum önceki konuşmayı bilsin diye (aynı araçta kendi oturumu zaten sürer)."""
     zincir = list(reversed(_zincir_kayitlari(item_id)))
-    parcalar = []
+    turlar = []
     for i, (kid, kayit) in enumerate(zincir):
         ust = None
         if kid.startswith("s:") and i + 1 < len(zincir) and zincir[i + 1][0].startswith("s:"):
             ust = zincir[i + 1][1].get("basla")
-        kullanici = _tur_mesaji(kayit.get("gorev"))
-        son = i == len(zincir) - 1
-        yanit = "" if son else _tur_yaniti(kid, kayit, ust).strip()  # son turun yanıtı çağıran tarafta zaten var (özet/çıktı)
-        if not kullanici and not yanit:
-            continue
-        ad = f"{kayit.get('arac', '?')}:{kayit.get('model', '?')}"
-        blok = [f"[Tur {i + 1} · {ad}]"]
-        if kullanici:
-            blok.append("Kullanıcı: " + (kullanici[:3000] if i == 0 or son else kullanici[:1200]))
-        if yanit:
-            blok.append("Yanıt: " + yanit[:yanit_sinir] + (" …" if len(yanit) > yanit_sinir else ""))
-        parcalar.append("\n".join(blok))
-    secili, kalan = [], butce
-    for blok in reversed(parcalar):
-        if secili and len(blok) > kalan:
-            break
-        secili.append(blok)
-        kalan -= len(blok)
-    if len(secili) < len(parcalar):
-        secili.append(f"(… {len(parcalar) - len(secili)} eski tur kısaltıldı)")
-    return "\n\n".join(reversed(secili))
+        tur = kayit.get("turlar")
+        if not tur and kid.startswith("s:"):
+            yollar = glob.glob(str(PROJ / "*" / f"{cli_oturum(kid[2:], kayit)}.jsonl"))
+            if yollar:
+                tur = _claude_jsonl_turlar(pencere_satirlari(kuyruk(yollar[0]), (kayit.get("basla") or 0)-2, ust))
+        if not tur:
+            tur = [{"kullanici": _tur_mesaji(kayit.get("gorev")), "yanit": _tur_yaniti(kid, kayit, ust), "ekler": [e["yol"] for e in _ek_kayitlari(kayit.get("ekler"))]}]
+        elif not tur[-1].get("yanit"):
+            tur = [*tur[:-1], {**tur[-1], "yanit": _tur_yaniti(kid, kayit, ust)}]
+        for t in tur:
+            turlar.append({"arac": kayit.get("arac", "?"), "model": kayit.get("model", "?"), **t})
+    if len(turlar) <= 1:
+        return ""
+    for sinir in (yanit_sinir, min(400, yanit_sinir), min(150, yanit_sinir), 0):
+        bloklar = []
+        for i, t in enumerate(turlar):
+            blok = [f"[Tur {i+1} · {t.get('arac')}:{t.get('model')}]", "Kullanıcı: " + t.get("kullanici", "")]
+            if t.get("ekler"):
+                blok.append("Ekler: " + ", ".join(t["ekler"]))
+            y = t.get("yanit", "")
+            if i < len(turlar)-1 and y and sinir:
+                blok.append("Yanıt: " + y[:sinir] + (" …" if len(y)>sinir else ""))
+            bloklar.append("\n".join(blok))
+        gecmis = "\n\n".join(bloklar)
+        if len(gecmis) <= butce:
+            return gecmis
+    return gecmis[:max(0, butce-14)] + "[kısaltıldı]" if butce >= 14 else ""
+
+
+def _korunan_ekler(item_id, ekler):
+    yollar = list(dict.fromkeys([*_zincir_ekleri(item_id), *[e["yol"] for e in _ek_kayitlari(ekler)]]))
+    return "\n=== KORUNAN EKLER ===\n" + "\n".join(yollar) if yollar else ""
+
+
+def _claude_onceki_turu_kaydet(sid, b):
+    cli = cli_oturum(sid, b)
+    yollar = glob.glob(str(PROJ / "*" / f"{cli}.jsonl"))
+    if not yollar:
+        return
+    eski = _claude_jsonl_turlar(pencere_satirlari(kuyruk(yollar[0]), (b.get("basla") or 0)-2, None))
+    if not eski:
+        return
+    turlar = b.get("turlar")
+    if not isinstance(turlar, list) or not turlar or not all(isinstance(t, dict) for t in turlar):
+        turlar = eski
+    if not turlar[-1].get("yanit"):
+        turlar[-1]["yanit"] = eski[-1].get("yanit", "")[:24000]
+    for t in turlar:
+        t.setdefault("model", b.get("model", ""))
+        t.setdefault("ts", b.get("basla", 0))
+    claude_canli.kayit_guncelle(sid, turlar=turlar, son_yanit=turlar[-1].get("yanit", ""))
+
+
+def _devam_butcesi(parcalar, gorev, item_id):
+    istem = "\n".join(parcalar)
+    if len(istem) > TOPLAM_ISTEM_SINIR:
+        for i, parca in enumerate(parcalar):
+            if parca.startswith("\n=== SOHBET GEÇMİŞİ"):
+                baslik, _, gecmis = parca[1:].partition("\n")
+                parcalar[i] = "\n" + baslik + "\n" + sohbet_gecmisi(item_id, max(0, len(gecmis)-(len(istem)-TOPLAM_ISTEM_SINIR)), 150)
+        istem = "\n".join(parcalar)
+    if len(istem) > TOPLAM_ISTEM_SINIR:
+        notu = "[kısaltıldı]"
+        for i, parca in enumerate(parcalar):
+            if parca.startswith(("\n=== ÖNCEKİ ADIMLARIN SON ÖZETİ ===", "\n=== SENİN ÖNCEKİ ÇIKTIN")):
+                hedef = len(parca) - (len(istem) - TOPLAM_ISTEM_SINIR)
+                parcalar[i] = parca[:max(0, hedef - len(notu))] + notu
+                istem = "\n".join(parcalar)
+                if len(istem) <= TOPLAM_ISTEM_SINIR:
+                    break
+    if len(istem) > TOPLAM_ISTEM_SINIR and gorev:
+        fazla = len(istem)-TOPLAM_ISTEM_SINIR
+        istem = istem.replace(gorev, gorev[:max(0,len(gorev)-fazla-14)]+"[kısaltıldı]", 1)
+    _istem_butce_kontrol(istem)
+    return istem
 
 
 def devam_et(item_id, arac, model, ek_not="", efor="", ek_izin=None, ekler=None, md_cevir=True):
@@ -2400,16 +2576,19 @@ def devam_et(item_id, arac, model, ek_not="", efor="", ek_izin=None, ekler=None,
     if ekler:  # model değiştirirken eklenen dosyalar da yeni modele gitsin (eskiden yok sayılıyordu)
         ek_not = ekleri_birlestir(ek_not, ekler, md_cevir=bool(md_cevir), dosya_butce=4000, toplam_butce=8000)
     k = kayit_bul(item_id)
+    dogrula(k.get("cwd") and os.path.isdir(k["cwd"]), f"Özgün çalışma klasörü bulunamadı: {k.get('ham_cwd') or '(kayıtsız)'}")
     salt_oku = bool(k.get("salt_oku"))
     onceki = str(item_id).strip()  # yeni kart eski kartın devamı: panel ikisini tek zincirde gösterir
     parent_id, root_id = _bag_bul(onceki)
-    ozet = "\n".join(f"[{o['tur']}] {o['metin']}" for o in k["olaylar"][-15:] if o.get("metin"))
+    kayit = dict(_zincir_kayitlari(onceki)).get(onceki, k)
+    gorev = kayit.get("ozgun_gorev") or _asil_gorev(k["gorev"])
+    ozet = _tur_yaniti(onceki, kayit)[:4000] or "\n".join(o["metin"] for o in k["olaylar"] if o.get("tur") in ("dedi", "hata"))[-1500:]
     parcalar = [
         f"Önceki model/oturum ({k['arac']}:{k['model']}) yarıda kaldı veya değiştirildi. Göreve kaldığın yerden devam et.",
         f"Çalışma klasörü: {k['cwd']}",
-        f"\n=== ASIL GÖREV ===\n{_asil_gorev(k['gorev']) or '(görev metni yok)'}",
+        f"\n=== ASIL GÖREV ===\n{gorev or '(görev metni yok)'}",
     ]
-    gecmis = sohbet_gecmisi(onceki) if len(_zincir_kayitlari(onceki)) > 1 else ""
+    gecmis = sohbet_gecmisi(onceki)
     if gecmis:
         parcalar.append(f"\n=== SOHBET GEÇMİŞİ (önceki turlar; kullanıcı ve yanıtlar) ===\n{gecmis}")
     if ozet:
@@ -2419,11 +2598,14 @@ def devam_et(item_id, arac, model, ek_not="", efor="", ek_izin=None, ekler=None,
     if salt_oku:
         parcalar.append("\nUYARI: Bu görev SALT-OKUNUR (danışma) modundadır; dosya değiştirme, yazma ya da silme yapma.")
     parcalar.append("\nYapılmış işleri tekrarlama; eksikleri tamamla ve sonucu bildir.")
-    devam_gorev = "\n".join(parcalar)
+    korunan = _korunan_ekler(item_id, ekler)
+    if korunan:
+        parcalar.append(korunan)
+    devam_gorev = _devam_butcesi(parcalar, gorev, item_id)
     if arac == "claude":
         sid = konsey_baslat(devam_gorev, "danisma" if salt_oku else "is", k["cwd"], model=model, ham_istem=True, efor=efor, onceki=onceki,
                             canli=bool(k.get("canli")), salt_oku=salt_oku, parent_run_id=parent_id, root_run_id=root_id,
-                            resume_oturum=sohbet_kimligi(onceki, "claude", k["cwd"]))  # aynı işin Claude oturumu tek kalır
+                            ozgun_gorev=gorev, ekler=ekler, tur_mesaji=ek_not, resume_oturum=sohbet_kimligi(onceki, "claude", k["cwd"]))
         return {"id": "s:" + sid, "oturum": sid}
     if arac in ("agy", "codex") and arac == k.get("arac") and not onceki.startswith(("s:", "c:")):
         onceki_izin_dosya = RUNS / onceki / "izin-ek.json"
@@ -2438,8 +2620,8 @@ def devam_et(item_id, arac, model, ek_not="", efor="", ek_izin=None, ekler=None,
                 pass
     canli_cx = bool(k.get("canli")) and arac == "codex"
     return _kos_baslat(k["uye"], devam_gorev, arac, model, k["cwd"], rol=k.get("rol", "yan"), oturum=k["oturum"], salt_oku=salt_oku, efor=efor, ek_izin=ek_izin, onceki=onceki, canli=canli_cx,
-                      parent_run_id=parent_id, root_run_id=root_id,
-                      konusma=sohbet_kimligi(onceki, arac, k["cwd"], canli_cx) if arac in ("agy", "codex") else "")  # aynı aracın önceki sohbeti sürer
+                      parent_run_id=parent_id, root_run_id=root_id, ozgun_gorev=gorev, ekler=ekler, tur_mesaji=ek_not,
+                      konusma=sohbet_kimligi(onceki, arac, k["cwd"], canli_cx) if arac in ("agy", "codex") and not (canli_cx and model != k.get("model")) else "")
 
 
 def agy_kalici_izin_ekle(kurallar, yol=None):
@@ -2674,8 +2856,12 @@ def terminal_calistir(komut, cwd, sure=60):
         p.wait(timeout=sure)
     except subprocess.TimeoutExpired:
         zamanasimi = True
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)  # alt süreçlerle birlikte
-        p.wait()
+        try:
+            _taskkill_denetle(p.pid, p)
+        except AssertionError:
+            dur.set()
+            okuyucu.join(timeout=3)
+            raise
     okuyucu.join(3)
     arkaplan = okuyucu.is_alive()  # komut bitti ama arkada çalışan bir program boruyu tutuyor; onu beklemeyiz
     _arkaplan_temizle({"p": p, "okuyucu": okuyucu, "dur": dur, "zaman": time.time()} if arkaplan else None)
@@ -2702,6 +2888,11 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
         mesaj = ekleri_birlestir(mesaj, ekler, md_cevir=bool(md_cevir), dosya_butce=4000, toplam_butce=8000)
     dogrula(mesaj and len(mesaj) <= 22000, "mesaj boş ya da çok uzun")
     item_id = str(item_id or "")
+    k = kayit_bul(item_id)
+    dogrula(k.get("cwd") and os.path.isdir(k["cwd"]), f"Özgün çalışma klasörü bulunamadı: {k.get('ham_cwd') or '(kayıtsız)'}")
+    ek_yollar = [e["yol"] for e in _ek_kayitlari(ekler)]
+    canli_istem = mesaj + _korunan_ekler(item_id, ekler)
+    _istem_butce_kontrol(canli_istem)
     if item_id.startswith("s:"):
         sid = item_id[2:]
         dogrula(re.match(r"^[\w\-]{1,80}$", sid), "geçersiz oturum kimliği")
@@ -2711,14 +2902,18 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
         dogrula(_claude_oturumu_bosalt(cli, sid), "Bu işin Claude oturumunu aynı işin başka bir turu kullanıyor: o turun bitmesini bekle ya da onu DURDUR'la")
         if b.get("canli"):  # aynı canlı süreci kullan ya da canlı --resume ile yeniden aç
             dogrula(b.get("sunucu_pid") == os.getpid() or not _canli_sahibi_yasiyor({**b, "id": item_id}), "Bu canlı oturum başka bir panel örneğinde çalışıyor; orada yaz.")
+            geri_alma = None
             try:
-                if claude_canli.mesaj(sid, mesaj):
+                if claude_canli.mesaj(sid, canli_istem, ek_yollar):
                     return {"id": item_id, "oturum": sid}
                 dogrula(glob.glob(str(PROJ / "*" / f"{cli}.jsonl")), "oturum dökümü henüz oluşmadı")
+                _claude_onceki_turu_kaydet(sid, b)
                 claude_canli.kayit_guncelle(sid, sil=("bitis", "uyari"), canli=True, durum="calisiyor", durduruldu=False, onay_bekleyen=[], sunucu_pid=os.getpid(), sunucu_basla=_sunucu_basla())
-                claude_canli.baslat(sid, mesaj, b.get("model"), b["klasor"], b.get("efor", ""), resume=True, cli_sid=cli if cli != sid else "")
+                geri_alma = claude_canli.tur_ekle(sid, mesaj, ek_yollar)
+                claude_canli.baslat(sid, canli_istem, b.get("model"), b["klasor"], b.get("efor", ""), resume=True, cli_sid=cli if cli != sid else "")
                 return {"id": item_id, "oturum": sid}
             except claude_canli.CanliHata as e:
+                claude_canli.tur_geri_al(sid, geri_alma)
                 neden = f"Claude canlı oturumu sürdürülemedi: {e}"
                 if not claude_canli.var_mi(sid):
                     claude_canli.kayit_guncelle(sid, durum="hata", bitis=time.time(), onay_bekleyen=[], uyari=neden)
@@ -2728,11 +2923,12 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
         calisiyor = (p.poll() is None) if p is not None else bool(yollar and time.time() - os.path.getmtime(yollar[0]) < 120)
         dogrula(not calisiyor, "Oturum şu an çalışıyor: önce DURDUR'a bas, sonra mesaj gönder (yarım tur sohbeti bozar)")
         dogrula(yollar, "oturum dökümü henüz oluşmadı")
+        _claude_onceki_turu_kaydet(sid, b)
         exe = cli_bul("claude")
         dogrula(exe, "claude komutu bulunamadı")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_CODE", "CLAUDECODE"))}
         env["KONSEY_OTURUM"] = sid
-        cmd = [exe, "-p", mesaj, "--resume", cli, "--permission-mode", "auto"]
+        cmd = [exe, "-p", canli_istem, "--resume", cli, "--permission-mode", "auto"]
         if b.get("model"):
             cmd += ["--model", b["model"]]
         if b.get("efor"):
@@ -2742,6 +2938,7 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
             p = subprocess.Popen(cmd, cwd=b["klasor"], env=env, stdin=subprocess.DEVNULL, stdout=log,
                                  stderr=subprocess.STDOUT, creationflags=bayrak)
         _surecler[sid] = p
+        claude_canli.tur_ekle(sid, mesaj, ek_yollar)
         with claude_canli.KAYIT_KILIT:
             kayit = baslatilanlar()
             kayit[sid]["pid"] = p.pid
@@ -2755,7 +2952,7 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
         tid = json.loads((RUNS / item_id / "meta.json").read_text(encoding="utf-8")).get("thread_id")
         if tid and codex_canli.var_mi(item_id):
             try:
-                codex_canli.baslat_tur(item_id, mesaj, k["model"], k["cwd"], k.get("efor", ""), False, thread_id=tid)
+                codex_canli.baslat_tur(item_id, canli_istem, k["model"], k["cwd"], k.get("efor", ""), bool(k.get("salt_oku")), thread_id=tid, ekler_yol=ek_yollar)
                 return {"id": item_id, "oturum": k["oturum"]}
             except codex_canli.CanliHata:
                 pass
@@ -2765,28 +2962,33 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
         if meta.get("durum") == "calisiyor":
             durdur(item_id)
         log = RUNS / item_id / "out.log"
-        if log.exists():
-            cikti = log.read_bytes()[-6000:].decode("utf-8", "replace").strip()
+        cikti = _tur_yaniti(item_id, meta)
+        if not cikti and log.exists():
+            cikti = "(kısmi/hata günlüğü — ham günlük):\n" + "".join(c for c in log.read_bytes()[-1500:].decode("utf-8", "replace") if c.isprintable() or c in "\n\t")
     else:
         cikti = "\n".join(f"[{o['tur']}] {o['metin']}" for o in k["olaylar"][-15:] if o.get("metin"))
     dogrula(k["cwd"], "çalışma klasörü bulunamadı")
     dogrula(MODEL_ID.match(str(k["model"])), "bu kayıtta geçerli bir model yok")
-    gorev = _asil_gorev(k["gorev"])
-    gecmis_m = sohbet_gecmisi(item_id, butce=6000) if len(_zincir_kayitlari(item_id)) > 1 else ""  # ara turların kullanıcı mesajları ve yanıtları kaybolmasın
-    prompt = "\n".join([
+    gorev = dict(_zincir_kayitlari(item_id)).get(item_id, k).get("ozgun_gorev") or _asil_gorev(k["gorev"])
+    gecmis_m = sohbet_gecmisi(item_id, butce=6000)
+    parcalar = [
         "Bu, süren bir sohbet. Aşağıda önceki görev ve çıktın var; kullanıcının yeni mesajına buna göre cevap ver ya da işi sürdür.",
         f"Çalışma klasörü: {k['cwd']}",
-        f"\n=== ÖNCEKİ GÖREV ===\n{(gorev or '(yok)')[:4000]}",
+        f"\n=== ÖNCEKİ GÖREV ===\n{gorev or '(yok)'}",
         *( [f"\n=== SOHBET GEÇMİŞİ (daha önceki turlar) ===\n{gecmis_m}"] if gecmis_m else [] ),
-        f"\n=== SENİN ÖNCEKİ ÇIKTIN (son kısım) ===\n{cikti or '(henüz çıktı yok; önceki çalışma yarıda kesildi)'}",
-        f"\n=== KULLANICININ YENİ MESAJI ===\n{mesaj}"])
+        f"\n=== SENİN ÖNCEKİ ÇIKTIN (son kısım) ===\n{cikti[:4000] or '(henüz çıktı yok; önceki çalışma yarıda kesildi)'}",
+        f"\n=== KULLANICININ YENİ MESAJI ===\n{mesaj}"]
+    korunan = _korunan_ekler(item_id, ekler)
+    if korunan:
+        parcalar.append(korunan)
+    prompt = _devam_butcesi(parcalar, gorev, item_id)
     parent_id, root_id = _bag_bul(item_id)
     if k["arac"] == "claude":
-        sid = konsey_baslat(prompt, "is", k["cwd"], model=k["model"], ham_istem=True, efor=k.get("efor", ""), onceki=item_id, canli=bool(k.get("canli")), parent_run_id=parent_id, root_run_id=root_id)
+        sid = konsey_baslat(prompt, "is", k["cwd"], model=k["model"], ham_istem=True, efor=k.get("efor", ""), onceki=item_id, canli=bool(k.get("canli")), parent_run_id=parent_id, root_run_id=root_id, ozgun_gorev=gorev, ekler=ekler, tur_mesaji=mesaj)
         return {"id": "s:" + sid, "oturum": sid}
     canli_cx = bool(k.get("canli")) and k["arac"] == "codex"
     return _kos_baslat(k["uye"], prompt, k["arac"], k["model"], k["cwd"], rol=k.get("rol", "yan"), oturum=k["oturum"], efor=k.get("efor", ""), onceki=item_id, canli=bool(k.get("canli")),
-                      parent_run_id=parent_id, root_run_id=root_id,
+                      parent_run_id=parent_id, root_run_id=root_id, ozgun_gorev=gorev, ekler=ekler, tur_mesaji=mesaj,
                       konusma=sohbet_kimligi(item_id, k["arac"], k["cwd"], canli_cx) if k["arac"] in ("agy", "codex") and not item_id.startswith("c:") else "")
 
 
@@ -3661,8 +3863,10 @@ def skiller_getir():
             if not sm.exists():
                 continue
             try:
+                _skill_yol_dogrula(dizin, alt)
+                _skill_yol_dogrula(alt, sm)
                 metin = sm.read_text(encoding="utf-8", errors="replace")
-            except OSError:
+            except (OSError, AssertionError):
                 continue
             fm = _frontmatter_oku(metin)
             sonuc.append({
@@ -3745,6 +3949,7 @@ def _skill_envanter(dizin):
     adaylar = [dizin / "SKILL.md"]
     for ek_k in SKILL_EK_KLASORLER:
         kd = dizin / ek_k
+        _skill_yol_dogrula(dizin, kd)
         if kd.is_dir() and not kd.is_symlink():
             try:
                 adaylar.extend(sorted(kd.rglob("*")))
@@ -3752,6 +3957,7 @@ def _skill_envanter(dizin):
                 pass
     for f in adaylar:
         try:
+            _skill_yol_dogrula(dizin, f)
             if not f.is_file() or f.is_symlink():
                 continue
             rel = f.relative_to(dizin)
@@ -3767,6 +3973,7 @@ def _skill_envanter(dizin):
 
 def _skill_ek_oku(f, kok):
     """SKILL-02: ek dosyayı sıkı UTF-8 ile okur; ikili/çözülemeyen/çok büyük dosya metin olarak ASLA döndürülmez (errors='replace' yok)."""
+    _skill_yol_dogrula(kok, f)
     rel = f.relative_to(kok).as_posix()
     boyut = f.stat().st_size
     sha = _sha256_dosya(f)
@@ -3801,19 +4008,28 @@ def skiller_matris_getir():
             if not sm.exists():
                 continue
             try:
+                _skill_yol_dogrula(kok, alt)
+                _skill_yol_dogrula(alt, sm)
                 metin = sm.read_text(encoding="utf-8", errors="replace")
-            except OSError:
+                envanter = _skill_envanter(alt)
+            except (OSError, AssertionError):
                 continue
             g = gruplar.setdefault(alt.name, {"klasor": alt.name, "kopyalar": {}, "salt_oku": {}})
             g["kopyalar"][h] = {"yol": str(sm), "metin": metin, "hash": hashlib.sha1(metin.encode("utf-8")).hexdigest()[:12],
-                                "dir": alt, "envanter": _skill_envanter(alt)}
+                                "dir": alt, "envanter": envanter}
     for kaynak_id, _etiket, kok, yazilabilir in _skill_kaynak_listesi():  # salt-okunur kaynaklar yalnız bilgi amaçlı
         if yazilabilir or not kok.is_dir():
             continue
         for ad_k, g in gruplar.items():
             sm = kok / ad_k / "SKILL.md"
             if sm.exists():
-                g["salt_oku"][kaynak_id] = {"var": True, "yol": str(sm), "dosya_sayisi": len(_skill_envanter(kok / ad_k))}
+                try:
+                    _skill_yol_dogrula(kok, kok / ad_k)
+                    _skill_yol_dogrula(kok / ad_k, sm)
+                    dosya_sayisi = len(_skill_envanter(kok / ad_k))
+                except (OSError, AssertionError):
+                    continue
+                g["salt_oku"][kaynak_id] = {"var": True, "yol": str(sm), "dosya_sayisi": dosya_sayisi}
 
     sonuc = []
     for klasor_ad in sorted(gruplar, key=str.lower):
@@ -3885,6 +4101,15 @@ def _ek_dosya_yolu_temiz(rel):
     return "/".join(parcalar)
 
 
+def _skill_yol_dogrula(kok, yol, yazma=False):
+    try:
+        dogrula(yol.resolve().is_relative_to(kok.resolve()), "güvensiz skill yolu")
+        if yazma:
+            dogrula(not _korumali_skill_yolu_mu(yol), "korumalı skill yolu")
+    except RuntimeError as e:
+        raise AssertionError("güvensiz skill yolu") from e
+
+
 def skill_kaydet(ad, aciklama, govde, hedefler, ek_dosyalar=None):
     ad = str(ad or "").strip().lower()
     dogrula(len(ad) >= 2 and SKILL_AD.match(ad), "skill adı 2–60 karakter küçük harf/rakam/tire olmalı")
@@ -3903,7 +4128,11 @@ def skill_kaydet(ad, aciklama, govde, hedefler, ek_dosyalar=None):
         temiz_ekler.append((rel, icerik))
     tam_md = skill_md_olustur(ad, aciklama, govde)
     for h in hedefler:  # hiçbir şey yazılmadan önce hepsi denetlenir
-        dogrula(not _korumali_skill_yolu_mu(SKILL_HEDEFLER[h] / ad), "Konsey panelinin kendi korumalı skill klasörü üzerine yazılamaz")
+        dizin = SKILL_HEDEFLER[h] / ad
+        dogrula(not _korumali_skill_yolu_mu(dizin), "Konsey panelinin kendi korumalı skill klasörü üzerine yazılamaz")
+        _skill_yol_dogrula(SKILL_HEDEFLER[h], dizin, yazma=True)
+        for rel in ["SKILL.md", *(rel for rel, _ in temiz_ekler)]:
+            _skill_yol_dogrula(dizin, dizin / rel, yazma=True)
     for h in hedefler:
         dizin = SKILL_HEDEFLER[h] / ad
         dizin.mkdir(parents=True, exist_ok=True)
@@ -3937,10 +4166,25 @@ def skill_esitle(ad, kaynak, hedefler, birebir=False):
     dogrula(kaynak in SKILL_HEDEFLER, "geçersiz kaynak CLI")
     dogrula(isinstance(hedefler, list) and hedefler and all(h in SKILL_HEDEFLER for h in hedefler), "geçersiz hedef CLI")
     src_dir = SKILL_HEDEFLER[kaynak] / ad
+    _skill_yol_dogrula(SKILL_HEDEFLER[kaynak], src_dir)
+    _skill_yol_dogrula(src_dir, src_dir / "SKILL.md")
     dogrula((src_dir / "SKILL.md").exists(), f"{kaynak} içinde '{ad}' bulunamadı")
     for h in hedefler:
         dogrula(h == kaynak or not _korumali_skill_yolu_mu(SKILL_HEDEFLER[h] / ad), "Konsey panelinin kendi korumalı skill klasörü üzerine eşitlenemez")
     env_src = _skill_envanter(src_dir)
+    for h in hedefler:
+        if h == kaynak:
+            continue
+        dst_dir = SKILL_HEDEFLER[h] / ad
+        _skill_yol_dogrula(SKILL_HEDEFLER[h], dst_dir, yazma=True)
+        for rel in env_src:
+            _skill_yol_dogrula(src_dir, src_dir / rel)
+            _skill_yol_dogrula(dst_dir, dst_dir / rel, yazma=True)
+        if birebir and dst_dir.is_dir():
+            for rel in _skill_envanter(dst_dir):
+                _skill_yol_dogrula(dst_dir, dst_dir / rel, yazma=True)
+            for ek_k in SKILL_EK_KLASORLER:
+                _skill_yol_dogrula(dst_dir, dst_dir / ek_k, yazma=True)
     yedek_kok = SKILL_YEDEK / ad / time.strftime("%Y%m%d-%H%M%S")
     yazilan, silinen = 0, 0
     for h in hedefler:
@@ -3969,6 +4213,7 @@ def skill_esitle(ad, kaynak, hedefler, birebir=False):
                 if kd.is_dir():
                     for d in sorted((x for x in kd.rglob("*") if x.is_dir()), key=lambda x: len(x.parts), reverse=True):
                         try:
+                            _skill_yol_dogrula(dst_dir, d, yazma=True)
                             d.rmdir()
                         except OSError:
                             pass
@@ -4555,11 +4800,19 @@ MUDAHALE_JSON = KOK / "mudahale.json"
 _mudahale_kilit = threading.Lock()
 
 
+def _mudahale_oturumu(oturum):
+    oturum = oturum.removeprefix("s:")
+    b = baslatilanlar().get(oturum)
+    return cli_oturum(oturum, b) if b is not None else oturum
+
+
 def mudahale_ekle(hedef, metin, oturum="", uye_id=""):
     """TAKIM-07: müdahale notunu hook'un okuduğu mudahale.md'ye (eski biçim) ve oturum/üye bilgili mudahale.json'a ekler."""
     hedef = str(hedef or "hepsi").strip() or "hepsi"
     metin = " ".join(str(metin or "").split())
     oturum, uye_id = str(oturum or "").strip(), str(uye_id or "").strip()
+    if oturum:
+        oturum = _mudahale_oturumu(oturum)
     dogrula(re.fullmatch(r"[\w.\-]{1,60}", hedef), "geçersiz müdahale hedefi")
     dogrula(1 <= len(metin) <= 2000, "müdahale notu boş ya da çok uzun (en fazla 2000 karakter)")
     dogrula(not oturum or re.fullmatch(r"[\w\-]{1,80}", oturum), "geçersiz oturum kimliği")
@@ -4757,8 +5010,9 @@ class H(BaseHTTPRequestHandler):
             return
         try:
             boy = int(self.headers.get("Content-Length", 0))
-            dogrula(boy <= 25_000_000, "istek çok büyük")
+            dogrula(0 <= boy <= 25_000_000, "geçersiz istek boyutu")
             d = json.loads(self.rfile.read(boy) or b"{}")
+            dogrula(isinstance(d, dict), "istek gövdesi JSON nesnesi olmalı")
             if self.path == "/api/takim":
                 yaz_atomik(TAKIM, json.dumps(takim_dogrula(d), ensure_ascii=False, indent=1))
             elif self.path == "/api/klasor-sec":
@@ -4780,8 +5034,8 @@ class H(BaseHTTPRequestHandler):
                 gorev = skill_birlestir(ekleri_birlestir(d.get("gorev", ""), d.get("ekler"), md_cevir=bool(d.get("md_cevir", True))), d.get("skill", ""), str(d.get("skill_kaynak") or ""))
                 if d.get("hedef") == "tek":
                     return self.gonder(200, {"tamam": True, **tek_baslat(
-                        gorev, d.get("arac", ""), d.get("model", ""), klasor, bool(d.get("salt_oku")), d.get("efor", ""), bool(d.get("canli", True)))})
-                sid = konsey_baslat(gorev, d.get("mod", "is"), klasor)
+                        gorev, d.get("arac", ""), d.get("model", ""), klasor, bool(d.get("salt_oku")), d.get("efor", ""), bool(d.get("canli", True)), ozgun_gorev=d.get("gorev", ""), ekler=d.get("ekler"))})
+                sid = konsey_baslat(gorev, d.get("mod", "is"), klasor, ozgun_gorev=d.get("gorev", ""), ekler=d.get("ekler"))
                 return self.gonder(200, {"tamam": True, "id": "s:" + sid, "oturum": sid})
             elif self.path == "/api/yeniden-baslat":  # tüm canlı CLI'lar + MCP alt süreçleri kapanır, sunucu yeni süreçle açılır
                 return self.gonder(200, {"tamam": True, **yeniden_baslat(bool(d.get("devam", True)))})
@@ -4930,7 +5184,7 @@ class H(BaseHTTPRequestHandler):
             else:
                 return self.gonder(404, {"hata": "yok"})
             self.gonder(200, {"tamam": True})
-        except (AssertionError, ValueError, KeyError, OSError) as e:
+        except (AssertionError, ValueError, KeyError, OSError, TypeError, AttributeError) as e:
             self.gonder(400, {"hata": telegram_koprusu.maskele(str(e))})  # hata metni hiçbir yerde Telegram belirteci taşımaz
 
 
@@ -5693,6 +5947,74 @@ def telegram_test():
 
 
 def test():
+    def canli_codex_model_test():
+        with tempfile.TemporaryDirectory() as td:
+            runs = Path(td)
+            eski = (codex_canli.RUNS, codex_canli._istek, codex_canli._hazir,
+                    codex_canli._kosular, codex_canli._thread_kosu)
+            istekler = []
+
+            def istek(yontem, param, sure):
+                istekler.append((yontem, param))
+                return {"thread": {"id": "yeni-thread"}} if yontem == "thread/start" else {"turn": {"id": "tur"}}
+
+            try:
+                codex_canli.RUNS = runs
+                codex_canli._istek = istek
+                codex_canli._hazir = lambda: None
+                codex_canli._kosular = {"eski": {"meta": {"model": "eski-model", "cwd": td, "salt_oku": False},
+                                                 "tur_acik": False, "bekleyen": {}}}
+                codex_canli._thread_kosu = {"eski-thread": "eski"}
+                (runs / "yeni").mkdir()
+                (runs / "yeni" / "meta.json").write_text("{}", encoding="utf-8")
+                try:
+                    codex_canli.baslat_tur("yeni", "görev", "yeni-model", td, devral="eski-thread")
+                except codex_canli.CanliHata:
+                    pass
+                else:
+                    raise AssertionError("Model değişikliği eski thread'i devraldı")
+                assert not istekler
+                assert codex_canli.baslat_tur("yeni", "görev", "yeni-model", td) == "yeni-thread"
+                assert [p["model"] for y, p in istekler if y == "turn/start"] == ["yeni-model"]
+            finally:
+                (codex_canli.RUNS, codex_canli._istek, codex_canli._hazir,
+                 codex_canli._kosular, codex_canli._thread_kosu) = eski
+
+    def canli_claude_kayit_test():
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as td:
+            eski = claude_canli.BASLATILAN, claude_canli._kosular
+            try:
+                dosya = claude_canli.BASLATILAN = Path(td) / "baslatilan.json"
+                claude_canli._kosular = {}
+
+                def sonuc():
+                    K = {"sid": "test", "p": SimpleNamespace(pid=1), "init": threading.Event(),
+                         "tur_bitti": threading.Event(), "tur_acik": True, "bekleyen": {}, "liste": []}
+                    claude_canli._olay(K, {"type": "assistant", "message": None})
+                    claude_canli._olay(K, {"type": "assistant", "message": {"content": [None, {"type": "text", "text": "yanıt"}]}})
+                    claude_canli._olay(K, {"type": "result"})
+                    assert K["tur_bitti"].is_set()
+
+                for icerik in (None, "", "{}", "[]"):
+                    if icerik is not None:
+                        dosya.write_text(icerik, encoding="utf-8")
+                    claude_canli.tur_ekle("test", "mesaj")
+                    sonuc()
+                dosya.write_text(json.dumps({"test": {"gorev": "ilk", "ekler": [{"yol": "a"}, "b", {}]}}), encoding="utf-8")
+                claude_canli.tur_ekle("test", "ikinci", ["a", "b", "c", "c"])
+                sonuc()
+                b = json.loads(dosya.read_text(encoding="utf-8"))["test"]
+                assert b["turlar"][0]["ekler"] == ["a", "b"]
+                assert b["ekler"] == [{"yol": "a"}, "b", {"yol": "c"}]
+                assert b["turlar"][-1]["kullanici"] == "ikinci"
+                assert b["turlar"][-1]["yanit"] == b["son_yanit"] == "yanıt"
+            finally:
+                claude_canli.BASLATILAN, claude_canli._kosular = eski
+
+    canli_codex_model_test()
+    canli_claude_kayit_test()
     satirlar = [
         json.dumps({"type": "user", "message": {"content": "görev"}}),
         json.dumps({"type": "assistant", "timestamp": "2026-12-09T17:31:41.916Z", "message": {"content": [
@@ -5767,6 +6089,30 @@ def test():
     finally:
         globals()["_zincir_kayitlari"] = _eski_zincir
     assert "Kullanıcı: birinci" in gec and "Yanıt: y1" in gec and "Kullanıcı: ikinci" in gec and "y2" not in gec
+    assert _kayit_cwd("") == {"ham_cwd": "", "cwd": ""}
+    assert "danışmak zorundasın" in _konsey_istem_oneki("is", "x")
+    assert _tur_alanlari("g", "codex", "m", "özgün", [{"yol": "a"}, {"yol": "a"}])["ekler"] == [{"yol": "a"}]
+    assert _claude_jsonl_turlar([{"type": "user", "message": {"content": "soru"}}, {"type": "assistant", "message": {"content": [{"type": "text", "text": "yanıt"}]}}])[0]["yanit"] == "yanıt"
+    bos_plan = {"id": "s:test", "oturum": "test", "durum": "bitti", "plan": {"planlanan": [{"id": "u", "ad": "üye"}]}}
+    plan_durumu_isle([bos_plan], [])
+    assert bos_plan["plan_durumu"]["uye_calismadi"] is True
+    assert _tur_yaniti("s:test", {"son_yanit": "temiz"}) == "temiz"
+    eski_baslatilanlar = baslatilanlar
+    try:
+        globals()["baslatilanlar"] = lambda: {"kart": {"claude_oturum": "cli-gercek"}}
+        assert _mudahale_oturumu("s:kart") == "cli-gercek"
+    finally:
+        globals()["baslatilanlar"] = eski_baslatilanlar
+    assert _devam_butcesi(["g" * 30000], "g" * 30000, "").endswith("[kısaltıldı]")
+    globals()["_zincir_kayitlari"] = lambda i: [("r", {"turlar": [
+        {"kullanici": "ilk", "yanit": "y" * 4000, "ekler": ["a"]},
+        {"kullanici": "son", "yanit": "gizli-son", "ekler": ["b"]}], "ekler": [{"yol": "a"}]})]
+    try:
+        gec = sohbet_gecmisi("r", butce=500)
+        assert "ilk" in gec and "son" in gec and "gizli-son" not in gec and "Ekler: a" in gec
+        assert _zincir_ekleri("r") == ["a", "b"]
+    finally:
+        globals()["_zincir_kayitlari"] = _eski_zincir
     with tempfile.TemporaryDirectory() as td_ck:
         (Path(td_ck) / "a.html").write_text("<p>x</p>", encoding="utf-8")
         (Path(td_ck) / "b.exe").write_text("x", encoding="utf-8")
@@ -6083,6 +6429,10 @@ def test():
     assert len(ev_test) == 1 and "\n\n" in ev_test[0]["metin"] and len(ev_test[0]["metin"]) > 1500
     codex_ornek = "WARNING: header\nOpenAI Codex v0.1\ncodex\nexec\narama\ntokens used\n1,234\n## Sonuç\n\nTemiz yanıt.\n"
     assert cli_metin_ayikla("codex", codex_ornek) == "## Sonuç\n\nTemiz yanıt."
+    for ayikla in (kos.son_yanit_ayikla, cli_metin_ayikla):
+        assert ayikla("codex", "ilk\ntokens used\n13\nSon cevap") == "Son cevap"
+        assert "tokens used" not in ayikla("codex", "tokens used\n13\nSon\ncevap\ntokens used\n13")
+        assert ayikla("codex", "tokens used\n13") == ""
     assert cli_metin_ayikla("opencode", "\n> build · big-pickle\nMerhaba!\n") == "Merhaba!"
     assert cli_metin_ayikla("agy", "jetski: no output produced — hata", "hata") == ""
     # zincir: 3 halka sıra/tur/son; kopuk bağ zinciri başlatır; döngü sonsuz döngüye ve gizli kalmaya yol açmaz

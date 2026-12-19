@@ -678,7 +678,7 @@
   </span>
   <button type="button" id="onayPanelAc" aria-controls="onayPanel" aria-expanded="false" data-ikon="onay">İzinler <span id="onaySayisi" aria-live="polite"></span></button>
   <a href="/kurulum" id="kurulumLink" title="Sistem kontrolü, kurulum ve hesap girişleri" data-ikon="ayar" data-tek-ikon aria-label="Sistem kontrolü ve kurulum"></a>
-  <span id="durum">Bağlanıyor…</span>
+  <span id="durum" role="status" aria-live="polite">Bağlanıyor…</span>
 </div>
 <div id="onayArka" hidden>
   <section id="onayPanel" aria-labelledby="onayPanelBaslik" role="dialog" aria-modal="true">
@@ -747,7 +747,7 @@
       <label class="ekMdSec" title="PDF, Word (.doc/.docx), UYAP (.udf/.udef), Excel, CSV ve metin dosyaları otomatik okunup düzenlenir"><input type="checkbox" id="ekMdCevir" checked> Belgeleri otomatik oku (PDF, Word, UYAP)</label>
       <div id="ekListe" class="ekCipListe" hidden></div>
       <div class="satir" id="takimModSatir">
-        <select id="gorevMod" aria-label="Çalışma şekli" style="flex:1"><option value="is">İşi doğrudan yap</option><option value="danisma">Sadece görüş ve analiz ver</option></select>
+        <select id="gorevMod" aria-label="Çalışma şekli" style="flex:1"><option value="is">İşi doğrudan yap</option><option value="danisma">Sadece görüş, fikir ve analiz ver</option></select>
       </div>
       <div class="satir" id="tekCliSatir" hidden>
         <select id="tekArac" aria-label="Asistan sağlayıcısı" style="flex:1 1 110px"></select>
@@ -883,6 +883,7 @@
                 </div>
               </div>
               <div id="shbMesajlar"></div>
+              <div id="shbPlanUyari" class="mcpSonuc" data-tur="uyari" role="status" hidden></div>
               <div id="shbOnayKutu" class="mcpSonuc" data-tur="uyari" hidden></div>
               <div id="shbIzinKutu" class="mcpSonuc" data-tur="uyari" hidden></div>
             </div>
@@ -1573,14 +1574,17 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const TOKEN = document.querySelector('meta[name=konsey-token]').content;
 const apiGet = (yol, opts) => fetch(yol, {...opts, headers: {"X-Konsey": TOKEN, ...(opts?.headers || {})}});
 const post = (yol, veri) => fetch(yol, {method:"POST", headers:{"Content-Type":"application/json","X-Konsey":TOKEN}, body:JSON.stringify(veri)})
-  .then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.hata); return j; });
+  .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.hata || "HTTP " + r.status); return j; });
 
 let takim = null, takimKirli = false, sonTakimJson = "", son = null, yenileniyor = false;
 let sonAktifSayisi = 0, docAiCalisiyor = false, docMatrixTimer = null, docSecimRange = null, docSecimMetin = "", docSonDegisim = null, docFarkMod = "yanyana";
 const kartlar = new Map(), genis = new Set();
 
+let _modalIptalEt = null;  // açık modalı iptal (false/null) ile kapatır
 function _modalAc({baslik = "// ONAY", metin = "", onayYazi = "ONAYLA", iptalYazi = "İPTAL", tehlike = false, genis = false, giris = false, deger = "", placeholder = ""}) {
+  if (_modalIptalEt) _modalIptalEt();  // önceki söz askıda kalmasın
   return new Promise(res => {
+    const oncekiOdak = document.activeElement;
     const arka = $("#modalArka"), kutu = $("#modalKutu"), gEl = $("#modalGirdi"), tBtn = $("#modalTamam"), iBtn = $("#modalIptal");
     kutu.classList.toggle("tehlike", !!tehlike);
     kutu.classList.toggle("genis", !!genis);
@@ -1593,17 +1597,32 @@ function _modalAc({baslik = "// ONAY", metin = "", onayYazi = "ONAYLA", iptalYaz
     gEl.placeholder = placeholder || "";
     arka.hidden = false;
     const kapat = ok => {
+      _modalIptalEt = null;
       arka.hidden = true;
       kutu.classList.remove("genis");
       iBtn.textContent = "İPTAL";
       removeEventListener("keydown", tus, true);
       arka.onclick = $("#modalIptal").onclick = $("#modalX").onclick = tBtn.onclick = null;
+      try { if (oncekiOdak && oncekiOdak.isConnected && oncekiOdak.focus) oncekiOdak.focus(); } catch {}
       if (!ok) return res(giris ? null : false);
       res(giris ? gEl.value : true);
     };
+    _modalIptalEt = () => kapat(false);
     const tus = e => {
       if (e.key === "Escape") { e.stopPropagation(); kapat(false); }
-      else if (e.key === "Enter" && (giris || document.activeElement !== $("#modalIptal"))) { e.preventDefault(); kapat(true); }
+      else if (e.key === "Enter") {
+        const a = document.activeElement;
+        if (a === $("#modalIptal") || a === $("#modalX")) return;  // düğmenin kendi tıklaması (iptal) çalışsın
+        if (a === tBtn || (giris && a === gEl) || !arka.contains(a)) { e.preventDefault(); kapat(true); }
+      }
+      else if (e.key === "Tab") {  // odağı modalın içinde döndür
+        const o = [...arka.querySelectorAll("button, input, textarea, select, [tabindex]")].filter(x => !x.disabled && !x.hidden && x.tabIndex >= 0 && x.offsetParent !== null);
+        if (!o.length) return;
+        const ilk = o[0], son = o[o.length - 1], a = document.activeElement;
+        if (!arka.contains(a)) { e.preventDefault(); ilk.focus(); }
+        else if (e.shiftKey && a === ilk) { e.preventDefault(); son.focus(); }
+        else if (!e.shiftKey && a === son) { e.preventDefault(); ilk.focus(); }
+      }
     };
     addEventListener("keydown", tus, true);
     arka.onclick = e => { if (e.target === arka) kapat(false); };
@@ -1795,6 +1814,7 @@ $("#uyeler").addEventListener("click", e => {
 });
 $("#takimSec").onchange = e => { takim.aktif = e.target.value; takimKirli = true; takimCiz(); };
 $("#uyeEkle").onclick = () => {
+  if (!takim) return;
   const l = takim.takimlar[takim.aktif].uyeler, adlar = new Set(l.map(u => String(u.ad).toLowerCase())), idler = new Set(l.map(u => u.id));
   let n = 1; while (adlar.has("yeni-" + n) || idler.has("u_yeni-" + n)) n++;
   l.push({id: "u_yeni-" + n, ad: "yeni-" + n, rol: "yan", arac: "codex", model: "model-adi", acik: true}); takimKirli = true; takimCiz();
@@ -1803,10 +1823,13 @@ $("#takimKopyala").onclick = async () => {
   const ad = await soruModal("Yeni takımın adı (harf, rakam, - _ .):", {baslik: "// TAKIMI KOPYALA", placeholder: "takim-adi"});
   if (!ad || !ad.trim()) return;
   const temiz = ad.trim();
+  if (!takim) return;
+  if (!/^[\p{L}\p{N}_.\-:]{1,60}$/u.test(temiz) || temiz === "__proto__") return durum("Takım adı geçersiz: yalnız harf, rakam, - _ . : (en çok 60 karakter)", true);
+  if (Object.hasOwn(takim.takimlar, temiz)) return durum(`"${temiz}" adında bir takım zaten var; başka ad seçin`, true);
   takim.takimlar[temiz] = JSON.parse(JSON.stringify(takim.takimlar[takim.aktif])); takim.aktif = temiz; takimKirli = true; takimCiz();
 };
 // ---- çalışma klasörü ----
-const klasorGecmis = () => JSON.parse(localStorage.getItem("konseyKlasorler") || "[]");
+const klasorGecmis = () => { try { const v = JSON.parse(localStorage.getItem("konseyKlasorler") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
 $("#klasor").oninput = e => { takim.klasor = e.target.value.trim(); takimKirli = true; };
 $("#klasorSec").onclick = async () => {
   durum("klasör seçme penceresi açıldı (görev çubuğuna bak)…");
@@ -1816,7 +1839,7 @@ $("#klasorSec").onclick = async () => {
     else durum("klasör seçilmedi");
   } catch (e) { durum("HATA: " + e.message, true); }
 };
-$("#takimKaydet").onclick = () => post("/api/takim", takim)
+$("#takimKaydet").onclick = () => !takim ? undefined : post("/api/takim", takim)
   .then(() => {
     takimKirli = false; durum("takım kaydedildi ✓");
     if (takim.klasor) localStorage.setItem("konseyKlasorler", JSON.stringify([takim.klasor, ...klasorGecmis().filter(k => k !== takim.klasor)].slice(0, 10)));
@@ -2180,12 +2203,14 @@ function hataAcikla(ham) {
 }
 function hataBandiKapat() { const b = $("#hataBandi"); if (b) b.hidden = true; }
 $("#hataKapat")?.addEventListener("click", hataBandiKapat);
+let durumHataBitis = 0;  // hata mesajı bu zamana (ms) kadar yoklama tarafından silinmez
 function durum(m, hata) {
   const d = $("#durum");
   if (hata) {
     const bilgi = hataAcikla(m);
     d.textContent = bilgi.baslik;
     d.style.color = "var(--r)";
+    durumHataBitis = Date.now() + 10000;
     const b = $("#hataBandi");
     if (b) {
       $("#hataBaslik").textContent = "⚠ " + bilgi.baslik;
@@ -2198,6 +2223,7 @@ function durum(m, hata) {
   }
   d.textContent = m;
   d.style.color = "";
+  durumHataBitis = 0;
   if (typeof m === "string" && m.includes("✓")) hataBandiKapat();
 }
 
@@ -2472,10 +2498,18 @@ function kartYap(u) {
     k.classList.toggle("seciliKart", secCb.checked);
     panoSecimGuncelle();
   };
-  k.querySelector(".kbas").onclick = e => {
+  const kbasEl = k.querySelector(".kbas");
+  kbasEl.setAttribute("role", "button");
+  kbasEl.tabIndex = 0;
+  kbasEl.setAttribute("aria-expanded", genis.has(u.id) ? "true" : "false");
+  kbasEl.onkeydown = e => {
+    if ((e.key === "Enter" || e.key === " ") && e.target === kbasEl) { e.preventDefault(); kbasEl.click(); }
+  };
+  kbasEl.onclick = e => {
     if (e.target.closest("button, input, label")) return;
     genis.has(u.id) ? genis.delete(u.id) : genis.add(u.id);
     const acik = genis.has(u.id);
+    kbasEl.setAttribute("aria-expanded", acik ? "true" : "false");
     k.classList.toggle("genis", acik);
     k.classList.toggle("acik", acik);
     k.querySelector(".kOk").textContent = acik ? "▾" : "▸";
@@ -2867,10 +2901,18 @@ async function yenile() {
   if (yenileniyor) return;
   yenileniyor = true;
   try {
-    const r = await apiGet("/api/durum?saat=" + $("#saat").value); son = await r.json();
-  } catch { yenileniyor = false; return durum("sunucuya ulaşılamıyor — server.py çalışıyor mu?", true); }
-  try {
-    sonUygula();
+    let sinyal, zamanKapat = null;
+    if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) sinyal = AbortSignal.timeout(8000);
+    else { const ac = new AbortController(); zamanKapat = setTimeout(() => ac.abort(), 8000); sinyal = ac.signal; }
+    let yeni;
+    try {
+      const r = await apiGet("/api/durum?saat=" + $("#saat").value, {signal: sinyal});
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      yeni = await r.json();
+    } catch { return durum("sunucuya ulaşılamıyor — server.py çalışıyor mu?", true); }
+    finally { if (zamanKapat) clearTimeout(zamanKapat); }
+    son = yeni;
+    try { sonUygula(); } catch (e) { console.error(e); durum("arayüz güncellenemedi: " + (e && e.message || e), true); }
   } finally { yenileniyor = false; }
 }
 
@@ -2889,7 +2931,7 @@ const ROLLER = {
 document.getElementById("rolAciklama").innerHTML = Object.values(ROLLER).map(([ad, a]) => `<div><b>${ad}</b> — ${a}</div>`).join("");
 const GECERLI_GORUNUMLER = ["kart", "sohbet", "canvas", "modeller", "mcp", "atolye", "editor", "terminal"];
 let gorunum = GECERLI_GORUNUMLER.includes(_g0) ? _g0 : "kart";
-const konum = JSON.parse(localStorage.getItem("konseyKonum") || "{}");
+const konum = (() => { try { const v = JSON.parse(localStorage.getItem("konseyKonum") || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } })();
 const gorus = {x: 40, y: 40, z: 1}, dugumler = new Map();
 let baglar = [], ilkSigdir = true, secili = null, cekmeceKart = null;
 
@@ -3261,6 +3303,10 @@ function sohbetSayfaCiz(sonaKaydir = false) {
   $("#shbEfor").hidden = takimYeniMod || !$("#shbEfor").innerHTML;
 
   const mesajKutu = $("#shbMesajlar");
+  const planUyari = $("#shbPlanUyari");
+  const uyari = u && !u.ust && !aktifMi(u) ? uyeCalismadiUyarisi(u) : "";
+  planUyari.textContent = uyari;
+  planUyari.hidden = !uyari;
   if (!u) {
     if (mesajKutu.dataset.imza !== "bos") { mesajKutu.dataset.imza = "bos"; mesajKutu.innerHTML = ""; }
     $("#shbOnayKutu").hidden = true;
@@ -3689,7 +3735,7 @@ $("#mudahaleBirak").onclick = async () => {
   const metin = $("#sohbetMetin").value.trim(), u = son && (son.uyeler.find(x => x.id === secili) || son.oturumlar.find(x => x.id === secili));
   if (!u || !metin) return durum("önce kartı seç ve not yaz", true);
   try {
-    await post("/api/mudahale", {hedef: "hepsi", metin, oturum: u.oturum || "", uye_id: u.uye_id || ""});
+    await post("/api/mudahale", {hedef: "hepsi", metin, oturum: u.oturum || (u.id?.startsWith("s:") ? u.id.slice(2) : ""), uye_id: u.uye_id || ""});
     $("#sohbetMetin").value = ""; durum("müdahale notu bırakıldı ✓");
   } catch (e) { durum("HATA: " + e.message, true); }
 };
@@ -3917,13 +3963,19 @@ function onayKutuCiz(u) {
   onayIstekleriCiz(kutu, istekler);
 }
 const ozet = c => { const g = c.gorev || "", M = "=== ASIL GÖREV ===", i = g.indexOf(M); return (i >= 0 ? g.slice(i + M.length).split("\n=== ")[0] : g).replace(/\s+/g, " ").trim().slice(0, 80); };
+function uyeCalismadiUyarisi(u) {
+  const p = u.plan_durumu;
+  return p && (p.uye_calismadi || (p.planlanan > 0 && !p.calisanlar && !p.bitenler && u.durum && !aktifMi(u)))
+    ? `⚠ Uyarı: ${p.uyari || "Bu Konsey görevinde hiçbir aktif üye çalıştırılmadı."}` : "";
+}
 function planBandCiz(u) {
   const el = $("#planBand"), p = u.plan_durumu;
   el.hidden = !p;
   if (!p) { el.textContent = ""; return; }
   el.innerHTML = `<b>Takım Paylaşımı / Plan Durumu</b><br>Planlanan: ${p.planlanan} · Çalışan: ${p.calisanlar} · Biten: ${p.bitenler}`
     + (p.eksik_kalanlar?.length ? ` · Henüz başlamayan: ${esc(p.eksik_kalanlar.join(", "))}` : "")
-    + (p.denetci_calisti ? " · Denetçi çalıştı" : p.denetci_bekleniyor ? " · Denetçi bekleniyor" : "");
+    + (p.denetci_calisti ? " · Denetçi çalıştı" : p.denetci_bekleniyor ? " · Denetçi bekleniyor" : "")
+    + (uyeCalismadiUyarisi(u) ? `<div class="mcpSonuc" data-tur="uyari">${esc(uyeCalismadiUyarisi(u))}</div>` : "");
 }
 function altIslerCiz(u) {
   const el = $("#altIsler"), tum = [...son.uyeler, ...(son.oturumlar || [])];
@@ -4018,7 +4070,16 @@ function anahtarCiz() {
 
 const dbAnahtarli = new Set();
 async function anahtarlariYukle() {
-  try { anahtarDurumVeri = await (await apiGet("/api/anahtarlar")).json(); } catch { return; }
+  try {
+    const ra = await apiGet("/api/anahtarlar");
+    if (!ra.ok) throw new Error("HTTP " + ra.status);
+    anahtarDurumVeri = await ra.json();
+  } catch {
+    anahtarDurumVeri = null;
+    $("#anahtarDurum").textContent = "⚠ Anahtar durumu alınamadı (yeniden denenecek)";
+    $("#anahtarDurum").style.color = "var(--y)";
+    return;
+  }
   for (const s of ["openrouter", "opencode"]) {
     try {
       if (await kdb.anahtarVar(s)) dbAnahtarli.add(s);
@@ -5154,7 +5215,11 @@ async function atolyeYukle() {
 $("#atAra").oninput = atolyeCiz;
 $("#atYenile").onclick = skillYukle;
 $("#atYeni").onclick = () => { atSecili = null; atFormDoldur({...AT_SABLONLAR.bos, ad: ""}); $("#atAd").focus(); };
-$("#atAd").onblur = () => { $("#atAd").value = $("#atAd").value.trim().toLowerCase().replace(/[^a-z0-9\-]+/g, "-").replace(/^-+|-+$/g, ""); atKaliteCiz(); };
+$("#atAd").onblur = () => {
+  const tr = {"ç":"c","ğ":"g","ı":"i","İ":"i","ö":"o","ş":"s","ü":"u","Ç":"c","Ğ":"g","Ö":"o","Ş":"s","Ü":"u"};
+  $("#atAd").value = $("#atAd").value.trim().replace(/[çğıİöşüÇĞÖŞÜ]/g, c => tr[c]).toLocaleLowerCase("tr").replace(/[^a-z0-9\-]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "");
+  atKaliteCiz();
+};
 $("#atAd").oninput = atKaliteCiz;
 $("#atAciklama").oninput = atKaliteCiz;
 $("#atGovde").oninput = atKaliteCiz;
@@ -5285,7 +5350,7 @@ $("#atAiUret").onclick = async () => {
   finally { clearInterval(sayac); dugme.disabled = false; dugme.dataset.ikon = "duzenle"; dugme.textContent = "TASLAK ÜRET"; }
 };
 // ---- kapatılan kartlar (tarayıcıda saklanır, dosyalara dokunmaz) ----
-const gizli = new Set(JSON.parse(localStorage.getItem("konseyGizli") || "[]"));
+const gizli = new Set((() => { try { const v = JSON.parse(localStorage.getItem("konseyGizli") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } })());
 const gizliKaydet = () => localStorage.setItem("konseyGizli", JSON.stringify([...gizli].slice(-2000)));
 $("#altGoster").checked = altGoster;
 $("#altGoster").onchange = () => { altGoster = $("#altGoster").checked; localStorage.setItem("konseyAlt", altGoster ? "1" : "0"); sonUygula(); };
@@ -5432,7 +5497,7 @@ $("#cekSil").onclick = () => {
   if (u && !aktifMi(u)) sohbetleriSil([u]);
 };
 panoDuzenAyarla(panoDuzen, false);
-setInterval(() => { $("#durum").style.color = ""; yenile(); }, 2000);
+setInterval(() => { if (Date.now() >= durumHataBitis) $("#durum").style.color = ""; yenile(); }, 2000);
 gorunumAyarla(gorunum); yenile();
 
 // ---- pano kopyalama, markdown çevirici, metin/dilekçe editörü & seçim araç çubuğu ----

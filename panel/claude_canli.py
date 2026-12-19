@@ -42,7 +42,7 @@ def kayit_guncelle(sid, sil=(), **alan):
             d = json.loads(BASLATILAN.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
-        if not isinstance(d, dict) or sid not in d:
+        if not isinstance(d, dict) or sid not in d or not isinstance(d[sid], dict):
             return
         for a in sil:
             d[sid].pop(a, None)
@@ -202,6 +202,65 @@ def _istek(K, m):
         _kaydet(K, sil=("bitis",))
 
 
+def _turlar(b):
+    if not isinstance(b.get("turlar"), list) or not b["turlar"] or not isinstance(b["turlar"][-1], dict):
+        yollar = []
+        for e in b.get("ekler", []) if isinstance(b.get("ekler"), list) else []:
+            yol = e.get("yol") if isinstance(e, dict) else e
+            if isinstance(yol, str) and yol:
+                yollar.append(yol)
+        b["turlar"] = [{"kullanici": b.get("ozgun_gorev") or b.get("gorev", ""), "ekler": yollar, "yanit": b.get("son_yanit", ""), "arac": "claude", "model": b.get("model", ""), "ts": b.get("basla", time.time())}]
+    return b["turlar"]
+
+
+def tur_ekle(sid, metin, ekler_yol=None):
+    with KAYIT_KILIT:
+        try:
+            d = json.loads(BASLATILAN.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(d, dict) or sid not in d or not isinstance(d[sid], dict):
+            return
+        b = d[sid]
+        turlar = _turlar(b)
+        onceki_sayi, onceki_son_yanit, onceki_ekler = len(turlar), b.get("son_yanit", ""), b.get("ekler", [])
+        turlar.append({"kullanici": metin.partition("\n=== KORUNAN EKLER ===\n")[0], "ekler": list(ekler_yol or []), "yanit": "", "arac": "claude", "model": b.get("model", ""), "ts": time.time()})
+        ekler = onceki_ekler if isinstance(onceki_ekler, list) else []
+        yollar = set()
+        tekil = []
+        for e in ekler:
+            yol = e.get("yol") if isinstance(e, dict) else e
+            if isinstance(yol, str) and yol and yol not in yollar:
+                tekil.append(e)
+                yollar.add(yol)
+        for yol in ekler_yol or []:
+            if isinstance(yol, str) and yol and yol not in yollar:
+                tekil.append({"yol": yol})
+                yollar.add(yol)
+        b.update(turlar=turlar, ekler=tekil, son_yanit="")
+        yaz_atomik(BASLATILAN, json.dumps(d, ensure_ascii=False, indent=1))
+        return onceki_sayi, onceki_son_yanit, onceki_ekler, turlar[-1]["ts"]
+
+
+def tur_geri_al(sid, geri_alma):
+    if geri_alma is None:
+        return
+    onceki_sayi, onceki_son_yanit, onceki_ekler, ts = geri_alma
+    with KAYIT_KILIT:
+        try:
+            d = json.loads(BASLATILAN.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        b = d.get(sid) if isinstance(d, dict) else None
+        if not isinstance(b, dict):
+            return
+        turlar = b.get("turlar")
+        if isinstance(turlar, list) and len(turlar) == onceki_sayi + 1 and isinstance(turlar[-1], dict) and turlar[-1].get("ts") == ts:
+            turlar.pop()
+            b.update(son_yanit=onceki_son_yanit, ekler=onceki_ekler)
+            yaz_atomik(BASLATILAN, json.dumps(d, ensure_ascii=False, indent=1))
+
+
 def _olay(K, m):
     t = m.get("type")
     K["init"].set()  # ilk olay (genelde system/init): süreç ayakta
@@ -214,6 +273,11 @@ def _olay(K, m):
             if not K["bekleyen"] and K["tur_acik"]:
                 K["durum"] = "calisiyor"
             _kaydet(K)
+    elif t == "assistant":
+        msg = m.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else []
+        if isinstance(content, list):
+            K.setdefault("yanitlar", []).extend(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
     elif t == "result":
         with _kilit:
             if not K["tur_acik"]:
@@ -224,8 +288,23 @@ def _olay(K, m):
             K["durum"] = "hata" if hata else "bitti"
             if hata:
                 _gunluk(K["sid"], "tur hata ile bitti: " + kisalt(str(m.get("subtype") or m.get("result") or ""), 300))
-            _kaydet(K, bitis=time.time())
-            K["tur_bitti"].set()
+            try:
+                yanit = (str(m.get("result") or "") or "\n".join(K.get("yanitlar", [])))[:24000]
+                alanlar = {}
+                with KAYIT_KILIT:
+                    try:
+                        d = json.loads(BASLATILAN.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        d = {}
+                    b = d.get(K["sid"]) if isinstance(d, dict) else None
+                    if isinstance(b, dict):
+                        turlar = _turlar(b)
+                        if isinstance(turlar, list) and turlar and isinstance(turlar[-1], dict):
+                            turlar[-1]["yanit"] = yanit
+                            alanlar["turlar"] = turlar
+                _kaydet(K, bitis=time.time(), son_yanit=yanit, **alanlar)
+            finally:
+                K["tur_bitti"].set()
 
 
 def _oku(K):
@@ -317,7 +396,7 @@ def baslat(sid, mesaj, model, cwd, efor="", ad="", resume=False, cli_sid=""):
     return p.pid
 
 
-def mesaj(sid, metin):
+def mesaj(sid, metin, ekler_yol=None):
     """Canlı süreç varsa aynı oturuma yeni kullanıcı mesajı (True); yoksa False (çağıran --resume ile yeniden açar). Tur sürüyorsa/onay bekliyorsa AssertionError."""
     with _kilit:
         K = _kosular.get(sid)
@@ -325,7 +404,13 @@ def mesaj(sid, metin):
             return False
         assert not K["bekleyen"], "Onay bekleniyor: önce Kabul/Reddet ya da DURDUR'a bas"
         assert not K["tur_acik"], "Tur sürüyor: bitmesini bekle ya da DURDUR'a bas"
-        _kullanici(K, metin)  # yazılamazsa CanliHata (çağıran --resume yoluna geçer)
+        geri_alma = tur_ekle(sid, metin, ekler_yol)
+        try:
+            _kullanici(K, metin)  # yazılamazsa CanliHata (çağıran --resume yoluna geçer)
+        except CanliHata:
+            tur_geri_al(sid, geri_alma)
+            raise
+        K["yanitlar"] = []
         K.update(tur_acik=True, durum="calisiyor", son_islem=time.time())
         K["tur_bitti"].clear()
         _gunluk(sid, "kullanıcı: " + kisalt(metin, 500))

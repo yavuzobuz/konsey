@@ -165,7 +165,10 @@ def _meta_yaz(K):
 def _bitir(K, durum, kod, not_=""):
     """Turu bitirir (kilit altında çağrılır)."""
     K["tur_acik"] = False
-    K["meta"].update(durum=durum, kod=kod, bitis=time.time(), son_yanit=K.get("son_yanit", ""))
+    yanit = K.get("son_yanit", "")[:24000]
+    K["meta"].update(durum=durum, kod=kod, bitis=time.time(), son_yanit=yanit)
+    turlar = _turlar(K["meta"])
+    turlar[-1]["yanit"] = yanit
     if not_:
         _gunluk(K, not_)
     _meta_yaz(K)
@@ -290,7 +293,18 @@ def _bildirim(m):
                 _bitir(K, "hata", 1, "hata: " + kisalt((t.get("error") or {}).get("message", durum), 400))
 
 
-def baslat_tur(run_id, gorev, model, cwd, efor="", salt_oku=False, thread_id=None, devral=None):
+def _turlar(meta):
+    if not isinstance(meta.get("turlar"), list) or not meta["turlar"] or not isinstance(meta["turlar"][-1], dict):
+        yollar = []
+        for e in meta.get("ekler", []) if isinstance(meta.get("ekler"), list) else []:
+            yol = e.get("yol") if isinstance(e, dict) else e
+            if isinstance(yol, str) and yol:
+                yollar.append(yol)
+        meta["turlar"] = [{"kullanici": meta.get("ozgun_gorev") or meta.get("gorev", ""), "ekler": yollar, "yanit": meta.get("son_yanit", ""), "arac": "codex", "model": meta.get("model", ""), "ts": meta.get("basla", time.time())}]
+    return meta["turlar"]
+
+
+def baslat_tur(run_id, gorev, model, cwd, efor="", salt_oku=False, thread_id=None, devral=None, ekler_yol=None):
     """run_id için (kos.py gibi meta.json'u önceden yazılmış koşu) yeni thread açıp turu başlatır; thread_id verilirse aynı thread'e yeni tur ekler.
     App-server başlatılamazsa/yanıtlamazsa CanliHata (çağıran exec yoluna düşer).
     devral: aynı işin önceki turunun thread'i (başka kartın koşusu). Yeni thread açılmaz: o thread bu koşuya devredilir (bellekteyse doğrudan, değilse thread/resume ile);
@@ -308,6 +322,11 @@ def baslat_tur(run_id, gorev, model, cwd, efor="", salt_oku=False, thread_id=Non
             yeni = True
             if devral:
                 onceki = _kosular.get(_thread_kosu.get(devral))
+                if onceki is not None:
+                    m = onceki["meta"]
+                    norm = lambda y: os.path.normcase(os.path.abspath(y or ""))
+                    if m.get("model") != model or norm(m.get("cwd")) != norm(cwd) or bool(m.get("salt_oku")) != bool(salt_oku):
+                        raise CanliHata("model veya oturum ayarları değişti; yeni thread gerekli")
                 if onceki is not None and (onceki["tur_acik"] or onceki["bekleyen"]):
                     raise CanliHata("thread'in önceki turu sürüyor")
     if K["tur_acik"]:  # önceki tur sürüyorsa önce durdurulur (yarım tur sohbeti bozar)
@@ -344,9 +363,26 @@ def baslat_tur(run_id, gorev, model, cwd, efor="", salt_oku=False, thread_id=Non
             K["meta"].update(durum="calisiyor", canli=True, thread_id=K["thread_id"], onay_bekleyen=[])
             (RUNS / run_id / "DUR").unlink(missing_ok=True)
             if thread_id:
+                meta = K["meta"]
+                _turlar(meta).append({"kullanici": gorev.partition("\n=== KORUNAN EKLER ===\n")[0], "ekler": list(ekler_yol or []), "yanit": "", "arac": "codex", "model": model, "ts": time.time()})
+                yollar = set()
+                tekil = []
+                for e in meta.get("ekler", []) if isinstance(meta.get("ekler"), list) else []:
+                    yol = e.get("yol") if isinstance(e, dict) else e
+                    if isinstance(yol, str) and yol and yol not in yollar:
+                        tekil.append(e)
+                        yollar.add(yol)
+                for yol in ekler_yol or []:
+                    if isinstance(yol, str) and yol and yol not in yollar:
+                        tekil.append({"yol": yol})
+                        yollar.add(yol)
+                meta["ekler"] = tekil
+                meta.pop("son_yanit", None)
                 _gunluk(K, "kullanıcı: " + kisalt(gorev, 500))
             _meta_yaz(K)
         tp = {"threadId": K["thread_id"], "input": [{"type": "text", "text": gorev}]}
+        if model:
+            tp["model"] = model
         if efor:
             tp["effort"] = efor
         r = _istek("turn/start", tp, 60)
