@@ -16,6 +16,7 @@ if CIKTI.exists():
 (CIKTI / "dosyalar").mkdir(parents=True)
 shutil.copy2(KAYNAK / "SKILL.md", CIKTI / "dosyalar" / "SKILL.md")
 shutil.copytree(KAYNAK / "panel", CIKTI / "dosyalar" / "panel", ignore=IGNORE)
+shutil.copytree(PAKET / "hukuk-becerileri", CIKTI / "dosyalar" / "hukuk-becerileri", ignore=IGNORE)  # isteğe bağlı paket
 for ad in ("kur.py", "Kur.bat", "KURULUM-REHBERI.md"):
     shutil.copy2(PAKET / ad, CIKTI / ad)
 

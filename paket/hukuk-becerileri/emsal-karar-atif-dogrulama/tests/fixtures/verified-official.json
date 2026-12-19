@@ -1,0 +1,11 @@
+{
+  "court": "TEST Mahkemesi",
+  "chamber": "TEST Dairesi",
+  "decision_date": "2099-01-01",
+  "merits_no": "2098/1",
+  "decision_no": "2099/1",
+  "source_urls": ["https://karararama.yargitay.gov.tr/test-only"],
+  "accessed_at": "2099-01-02T00:00:00+03:00",
+  "exact_quote": "TEST ALINTISI",
+  "verification_state": "official"
+}

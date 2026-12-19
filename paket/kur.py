@@ -5,7 +5,7 @@ Ne yapar: konsey skill'ini ve izleme panelini ~/.claude/skills/konsey/ altına k
 Hiçbir API anahtarı, hesap bilgisi ya da dış bağlantı gerektirmez/göndermez.
 
 CLI'lar (claude, codex, agy, opencode): eksik olanı kurmayı, kurulu olanı güncellemeyi her biri için sorar; kaynak adresini gösterir.
-Seçenekler:  --evet (soru sorma; hook ve CLI kurulmaz)   --hook (hook'u da kur)   --kisayol-yok   --kaldir
+Seçenekler:  --evet (soru sorma; hook ve CLI kurulmaz)   --hook (hook'u da kur)   --kisayol-yok   --kaldir   --hukuk (hazır hukuk becerilerini de kur)
              --cli-kur (eksik claude/codex/agy/opencode'u sormadan kur)   --cli-guncelle (kurulu CLI'ları sormadan güncelle)
              --sadece-goster (CLI komutlarını yazdır, çalıştırma)
 """
@@ -150,6 +150,25 @@ def cli_secim_adimi():
     return istenen
 
 
+def hukuk_adimi(secilen):
+    """İsteğe bağlı hukuk becerilerini ~/.claude/skills/ altına kopyalar; aynı adlı beceriye dokunmaz."""
+    kaynak = PAKET / "hukuk-becerileri"
+    if not kaynak.is_dir() or ("--hukuk" not in ARGS and not ("claude" in secilen and sor(
+            "   Hazır hukuk becerileri (dilekçe, HMK analizi, emsal doğrulama, şablon, UYAP toplu işlemler) kurulsun mu?", False))):
+        return
+    hedef_kok = HOME / ".claude" / "skills"
+    for d in sorted(kaynak.iterdir()):
+        if not d.is_dir():
+            continue
+        if (hedef_kok / d.name).exists():
+            print(f"   • {d.name}: zaten var, dokunulmadı.")
+            continue
+        shutil.copytree(d, hedef_kok / d.name, ignore=IGNORE)
+        print(f"   ✓ {d.name}")
+    print("   Not: bunlar yapay zekâ talimatlarıdır, hukuki danışmanlık değildir; çıktıyı göndermeden önce kontrol edin.")
+    print("   UYAP becerisi girişi sizin yerinize yapmaz; oturumu siz açarsınız (hukuk-becerileri/README.md).")
+
+
 def kisayol_yolu_ve_olustur(olustur):
     """Masaüstü yolunu (OneDrive'a taşınmış olabilir) PowerShell'den al; olustur=True ise kısayolu yazar."""
     pw = python_exe().with_name("pythonw.exe")
@@ -242,6 +261,7 @@ def kur():
     if not (KOK / "takim.json").exists():
         shutil.copy2(PAKET / "panel" / "takim.varsayilan.json", KOK / "takim.json")
     print(f"   {SKILL}")
+    hukuk_adimi(secilen)
     print("4/5 Masaüstü kısayolu…")
     if "--kisayol-yok" in ARGS:
         print("   atlandı (--kisayol-yok).")

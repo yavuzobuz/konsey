@@ -29,6 +29,10 @@ Gereken tek şey **Python 3.11+** ([python.org](https://www.python.org/downloads
 | Node.js | Hayır | Codex ve OpenCode'un npm ile kurulumu için. |
 | Hook | Hayır | Panelden bıraktığınız notların çalışan Claude oturumuna kendiliğinden ulaşması. `~/.claude/settings.json`'a bir satır ekler, önce yedek alır. |
 
+## Hazır hukuk becerileri (isteğe bağlı)
+
+Türk hukuku için beş Claude Code becerisi (dilekçe yazımı, HMK dava analizi, emsal/atıf doğrulama, dilekçe şablonu sızıntı taraması, UYAP toplu dosya işlemleri) [`paket/hukuk-becerileri`](paket/hukuk-becerileri) altındadır. `Kur.bat` Claude seçtiyseniz sorar; ya da `python kur.py --hukuk`. Var olan aynı adlı becerilere dokunulmaz. Yapay zekâ çıktısı hukuki danışmanlık değildir; ayrıntı ve uyarılar için [hukuk-becerileri/README.md](paket/hukuk-becerileri/README.md).
+
 ## Gizlilik
 
 Ayarlar ve kayıtlar yalnız bilgisayarınızda (`~/.konsey`) tutulur. Verdiğiniz görev ve eklediğiniz belgeler, işi yapan asistanın sağlayıcısına (Anthropic, OpenAI, Google) gönderilir. Kişisel veri içeren belgelerde KVKK yükümlülüklerinizi gözetin.

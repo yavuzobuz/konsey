@@ -102,6 +102,10 @@ Sol üstteki **GÖREV VER** kutusuna işi yaz (dosya, klasör, pano görüntüs�
 
 ---
 
+### Hazır hukuk becerileri (isteğe bağlı)
+
+Paketle birlikte Türk hukuku için beş Claude Code becerisi gelir (dilekçe yazımı, HMK dava analizi, emsal/atıf doğrulama, dilekçe şablonu sızıntı taraması, UYAP toplu dosya işlemleri). `Kur.bat` Claude seçtiyseniz sorar; ya da `python kur.py --hukuk`. Var olan aynı adlı becerilere dokunulmaz. Ayrıntı ve uyarılar: `dosyalar/hukuk-becerileri/README.md`. Yapay zekâ çıktısı hukuki danışmanlık değildir; göndermeden önce kontrol edin.
+
 ## 5. Güvenlik ve gizlilik
 
 - Sunucu **yalnız `127.0.0.1`**'e bağlanır; ağdaki başka bilgisayarlar erişemez. Değiştirici istekler özel başlık ister.
