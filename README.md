@@ -42,3 +42,7 @@ python server.py --test # kendi kendine test
 ```
 
 Kurulum paketini yeniden üretmek için: `python paket/paketle.py`.
+
+## Lisans
+
+MIT (bkz. [LICENSE](LICENSE)). `panel/terminal-web` altındaki xterm.js ve `panel/pty-deps` altındaki pywinpty kendi lisanslarıyla gelir (ilgili klasörlerdeki LICENSE dosyaları).
