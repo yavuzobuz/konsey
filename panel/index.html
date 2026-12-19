@@ -3211,9 +3211,10 @@ function shbYanitHtml(tur) {
       ? `<div class="sohbetGorselGaleri">${ciktiGorselleri.map(o => gorselKartHtml(o.url, o.metin || "Görsel")).join("")}</div>`
       : "";
 
-    // Günlük kartlarında (codex/agy) "dedi" olayı yok: orada eski davranış (kayıt metni) sürer.
+    // Beyaz cevap alanında yalnız düz metin cevap: komut/araç/onay günlükleri ("PowerShell: …", "onay istendi…") adımlar grubunda kalır.
+    // Cevap yoksa (çalışıyor ya da yalnız günlük var) burası boş kalır; yükleniyor göstergesi çıkar.
     const hamCikti = sonSeg
-      ? (tur.cikti && (!aktifMi(tur) || segler.length === 1) ? tur.cikti : (segCevapMetni || (!dediler.length && segler.length === 1 ? kayitMetniAl(tur) : "")))
+      ? (tur.cikti && (!aktifMi(tur) || segler.length === 1) ? tur.cikti : segCevapMetni)
       : segCevapMetni;
 
     let icerikHtml = "";
