@@ -292,7 +292,12 @@ def _kullanici_olay(d, ts):
         metin = f"{ad.group(1).strip()} {arg.group(1).strip() if arg else ''}".strip()
     elif metin.startswith("<"):
         return None
-    return {"ts": ts, "tur": "kullanici", "metin": "kullanıcı: " + kisalt(metin, 4000)} if metin else None
+    sarmal = "Görev (kullanıcı konsey panelinden verdi):"  # panelin kendi eklediği başlık (bkz. konsey_baslat): kullanıcının yazdığı kısmı al
+    if sarmal in metin:
+        metin = metin.split(sarmal, 1)[1].strip()
+    if len(metin) > 4000:
+        metin = metin[:4000] + " …"  # kisalt() boşlukları tek aralığa indirir; çok satırlı mesaj satır başlarını korusun
+    return {"ts": ts, "tur": "kullanici", "metin": "kullanıcı: " + metin} if metin else None
 
 
 def olaylar(satirlar, son=80):
@@ -766,6 +771,13 @@ def tek_baslat(gorev, arac, model, klasor, salt_oku=False, efor="", canli=True, 
                             salt_oku=bool(salt_oku), tek=True, ozgun_gorev=ozgun_gorev, ekler=ekler, **({"kaynak": kaynak} if kaynak else {}))
         return {"id": "s:" + sid, "oturum": sid}
     return _kos_baslat(f"{arac} (tek)", gorev, arac, model, klasor, rol="ana", oturum="", salt_oku=salt_oku, efor=efor, canli=canli, ozgun_gorev=ozgun_gorev, ekler=ekler)
+
+
+def panele_ait_mi(m, kabul):
+    """Masaüstü/terminal Claude oturumlarının alt ajanları ve kos.py koşuları panelde görünmez: yalnız panelden başlatılan
+    oturumlara bağlı olanlar ya da hiçbir oturuma bağlı olmayanlar (panelin tek CLI/canlı koşuları) listelenir."""
+    o = m.get("oturum") or ""
+    return not o or o in kabul
 
 
 def oturumlar(uyeler):
@@ -5000,7 +5012,9 @@ class H(BaseHTTPRequestHandler):
             return self.gonder(200, hedef.read_bytes(), GORSEL_MIME.get(ext, "application/octet-stream"), cache="public, max-age=86400")
         if yol == "/api/durum":
             saat = float((qs.get("saat") or ["24"])[0])
-            uyeler = sorted(cli_uyeler(saat) + claude_uyeler(saat),
+            bl_ = baslatilanlar()
+            kabul = set(bl_) | {cli_oturum(s_, b_) for s_, b_ in bl_.items()}  # panelin başlattığı oturumlar (kendi kimliği ve CLI oturumu)
+            uyeler = sorted((m for m in cli_uyeler(saat) + claude_uyeler(saat) if panele_ait_mi(m, kabul)),
                             key=lambda x: -(x["guncel"] if x.get("durum") in AKTIF else (x.get("bitis") or x["guncel"])))
             ot = oturumlar(uyeler)
             zincir_isle(uyeler + ot)
@@ -6073,6 +6087,7 @@ def test():
     ku = lambda c, **ek: json.dumps({"type": "user", "message": {"content": c}, **ek})
     o = olaylar([
         ku("ilk soru"),
+        ku("/konsey İş modu. Çalışma klasörü: C:\\x\nGörev (kullanıcı konsey panelinden verdi):\nsatır1\nsatır2"),
         ku("<command-message>konsey</command-message>\n<command-name>/konsey</command-name>\n<command-args>şunu yap</command-args>"),
         ku("Base directory for this skill: x", isMeta=True),
         ku("<system-reminder>\nuyarı\n</system-reminder>"),
@@ -6081,7 +6096,7 @@ def test():
         ku([{"type": "tool_result", "content": "a"}, {"type": "text", "text": "The user sent a new message while you were working:\nara mesaj\n\nThis is how Claude Code surfaces messages"}]),
     ])
     assert [(x["tur"], x["metin"]) for x in o] == [
-        ("kullanici", "kullanıcı: ilk soru"), ("kullanici", "kullanıcı: /konsey şunu yap"), ("sistem", "arka plan bildirimi"),
+        ("kullanici", "kullanıcı: ilk soru"), ("kullanici", "kullanıcı: satır1\nsatır2"), ("kullanici", "kullanıcı: /konsey şunu yap"), ("sistem", "arka plan bildirimi"),
         ("sonuc", "a"), ("kullanici", "kullanıcı: ara mesaj")], o
     iyi = json.loads(Path(__file__).with_name("takim.varsayilan.json").read_text(encoding="utf-8"))
     takim_dogrula(iyi)
@@ -6096,6 +6111,10 @@ def test():
             takim_dogrula(bozuk); raise SystemExit("doğrulama kaçırdı")
         except AssertionError:
             pass
+    kabul_ = {"panel-sid", "cli-sid"}  # masaüstü oturumları panelde görünmez
+    assert panele_ait_mi({"oturum": "panel-sid"}, kabul_) and panele_ait_mi({"oturum": "cli-sid"}, kabul_)
+    assert panele_ait_mi({"oturum": ""}, kabul_) and panele_ait_mi({}, kabul_)
+    assert not panele_ait_mi({"oturum": "masaustu-oturumu"}, kabul_)
     assert isinstance(skiller_getir(), list)
     assert MCP_AD.match("composio") and MCP_AD.match("ornek-mcp")
     assert not MCP_AD.match("bad name") and not MCP_AD.match("a;rm")

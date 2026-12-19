@@ -3160,8 +3160,9 @@ function shbYanitHtml(tur) {
   for (const o of (tur.olaylar || [])) {
     if (o?.metin && /^kullanıcı:\s*/i.test(o.metin)) {
       const um = o.metin.replace(/^kullanıcı:\s*/i, "").trim();
+      const bosluksuz = t => t.replace(/\s+/g, " ");  // satır başı/boşluk farkı ilk mesajı "farklı mesaj" saymasın
       const ilk = !tur.olaylar_kesik && segler.length === 1 && !segler[0].olaylar.some(x => x.tur === "dedi")
-        && (segler[0].kMetin.startsWith(um.slice(0, 80)) || um.startsWith(segler[0].kMetin.slice(0, 80)));
+        && (bosluksuz(segler[0].kMetin).startsWith(bosluksuz(um).slice(0, 80)) || bosluksuz(um).startsWith(bosluksuz(segler[0].kMetin).slice(0, 80)));
       if (ilk) continue;  // ilk mesaj zaten balonda; adımlarda "kullanıcı: …" tekrarı olmasın
       if (um) {
         segler.push({kMetin: um, zaman: o.ts || zamanKisa(tur.guncel || simdi, simdi).ana, gorseller: [], olaylar: []});
