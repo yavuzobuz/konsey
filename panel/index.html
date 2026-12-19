@@ -127,6 +127,10 @@
   .lbBar a { color:var(--g); border:1px solid var(--g2); padding:2px 8px; text-decoration:none; }
   .lbBar a:hover { background:var(--g); color:#000; }
   /* ---- sohbet içi okunabilir belge kartı ---- */
+  .ekSor { display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--w); }
+  .ekSor button, .ekMdDegis { cursor:pointer; font:inherit; font-size:11.5px; color:var(--g); background:#031008; border:1px solid var(--g2); border-radius:5px; padding:2px 7px; }
+  .ekSor button:hover, .ekMdDegis:hover { background:var(--g); color:#000; }
+  .ekMdDegis { opacity:.8; }
   .ciktiBlok { margin:10px 0; padding:8px 10px; border:1px solid var(--g3); border-radius:8px; background:rgba(0,16,6,.6); }
   .ciktiBaslik { font-size:11px; letter-spacing:1.5px; color:var(--g2); margin-bottom:6px; }
   .ciktiBtnlar { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
@@ -1884,9 +1888,9 @@ if (ekMdCevirEl) {
   ekMdCevirEl.onchange = () => {
     localStorage.setItem("konseyEkMdCevir", ekMdCevirEl.checked ? "1" : "0");
     if (ekMdCevirEl.checked) {
-      gorevEkler.forEach(e => { if (e.tur === "dosya" && !e.durum) ekBelgeHazirla(e, () => ekleriCiz("gorev")); });
-      sohbetEkler.forEach(e => { if (e.tur === "dosya" && !e.durum) ekBelgeHazirla(e, () => ekleriCiz("sohbet")); });
-      shbEkler.forEach(e => { if (e.tur === "dosya" && !e.durum) ekBelgeHazirla(e, () => ekleriCiz("shb")); });
+      gorevEkler.forEach(e => { if (e.tur === "dosya" && e.md_cevir === true && !e.durum) ekBelgeHazirla(e, () => ekleriCiz("gorev")); });
+      sohbetEkler.forEach(e => { if (e.tur === "dosya" && e.md_cevir === true && !e.durum) ekBelgeHazirla(e, () => ekleriCiz("sohbet")); });
+      shbEkler.forEach(e => { if (e.tur === "dosya" && e.md_cevir === true && !e.durum) ekBelgeHazirla(e, () => ekleriCiz("shb")); });
     }
     ekleriCiz("gorev");
     ekleriCiz("sohbet");
@@ -1898,14 +1902,17 @@ const ekUzantiRozet = ad => {
   return m ? m[1].toUpperCase() : "DOSYA";
 };
 function ekCipHtml(e, i, hedef) {
-  const dBilgi = (e.tur === "dosya" && ekMdCevirEl?.checked && e.durum) ? EK_DURUM_ETIKET[e.durum] : null;
+  const mdAcik = e.tur === "dosya" && ekMdCevirEl?.checked;
+  const dBilgi = (mdAcik && e.md_cevir === true && e.durum) ? EK_DURUM_ETIKET[e.durum] : null;
   const uyariTip = Array.isArray(e.uyarilar) && e.uyarilar.length ? " — " + e.uyarilar.join(" ") : "";
   const uz = e.tur === "dosya" ? `<span class="ekUz">${esc(ekUzantiRozet(e.ad))}</span>` : "";
   const rozet = dBilgi ? `<span class="ekDurum ${dBilgi[1]}" title="${esc((e.bolum_sayisi ? e.bolum_sayisi + " bölüm" : "") + uyariTip)}">${esc(dBilgi[0])}</span>` : "";
-  const mdBtn = (e.md_yol && ekMdCevirEl?.checked) ? `<button type="button" class="ekMdBtn" data-ek-md="${i}" data-hedef="${hedef}" title="Dönüştürülen metni önizle (${e.bolum_sayisi || 1} bölüm)">Önizle</button>` : "";
+  const sor = (mdAcik && e.md_soru) ? `<span class="ekSor">Metne çevrilsin mi? <button type="button" data-ek-sec="1" data-ek-i="${i}" data-hedef="${hedef}" title="Okunabilir metne (md) çevir; asıl dosya yine de eklenir">Çevir</button><button type="button" data-ek-sec="0" data-ek-i="${i}" data-hedef="${hedef}" title="Dosyayı dönüştürmeden olduğu gibi gönder">Olduğu gibi gönder</button></span>` : "";
+  const degis = (mdAcik && !e.md_soru) ? `<button type="button" class="ekMdDegis" data-ek-sec="${e.md_cevir === true ? 0 : 1}" data-ek-i="${i}" data-hedef="${hedef}" title="Bu belge için seçimi değiştir">${e.md_cevir === true ? "metne çevrildi · olduğu gibi gönder" : "olduğu gibi · metne çevir"}</button>` : "";
+  const mdBtn = (e.md_yol && mdAcik && e.md_cevir === true) ? `<button type="button" class="ekMdBtn" data-ek-md="${i}" data-hedef="${hedef}" title="Dönüştürülen metni önizle (${e.bolum_sayisi || 1} bölüm)">Önizle</button>` : "";
   return `
     <span class="ekCip" title="${esc(e.yol + uyariTip)}">
-      ${uz}<span>${EK_SIMGE[e.tur] || "📄"} ${esc(e.ad)}</span>${rozet}${mdBtn}
+      ${uz}<span>${EK_SIMGE[e.tur] || "📄"} ${esc(e.ad)}</span>${sor}${rozet}${mdBtn}${degis}
       <button type="button" data-ek-sil="${i}" data-hedef="${hedef}" aria-label="${esc(e.ad)} ekini kaldır">×</button>
     </span>`;
 }
@@ -1970,9 +1977,9 @@ function ekEkle(ek, hedef = "gorev") {
   const liste = hedef === "sohbet" ? sohbetEkler : hedef === "shb" ? shbEkler : gorevEkler;
   if (!ek || !ek.yol || liste.some(x => x.yol === ek.yol)) return;
   const oge = {yol: ek.yol, ad: ek.ad || ek.yol, tur: ek.tur || "dosya"};
+  if (oge.tur === "dosya") { oge.md_cevir = false; oge.md_soru = !!ekMdCevirEl?.checked; }  // varsayılan: olduğu gibi gider; metne çevirme kullanıcıya sorulur
   liste.push(oge);
   ekleriCiz(hedef);
-  if (oge.tur === "dosya" && ekMdCevirEl?.checked) ekBelgeHazirla(oge, () => ekleriCiz(hedef));
 }
 for (const [kutuSel, listeRef, hAd] of [["#ekListe", () => gorevEkler, "gorev"], ["#sohbetEkListe", () => sohbetEkler, "sohbet"], ["#shbEkListe", () => shbEkler, "shb"]]) {
   const kutu = $(kutuSel);
@@ -1984,6 +1991,16 @@ for (const [kutuSel, listeRef, hAd] of [["#ekListe", () => gorevEkler, "gorev"],
     if (btn.dataset.ekMd !== undefined) {
       const ek = liste[Number(btn.dataset.ekMd)];
       if (ek) belgeMdOnizle(ek);
+      return;
+    }
+    if (btn.dataset.ekSec !== undefined) {
+      const ek = liste[Number(btn.dataset.ekI)];
+      if (ek) {
+        ek.md_soru = false;
+        ek.md_cevir = btn.dataset.ekSec === "1";
+        if (ek.md_cevir && !ek.durum) ekBelgeHazirla(ek, () => ekleriCiz(hAd));
+        ekleriCiz(hAd);
+      }
       return;
     }
     if (btn.dataset.ekSil !== undefined) {
@@ -3051,7 +3068,7 @@ function shbModelDoldur(tercihArac, tercihModel) {
   if ([...aracEl.options].some(o => o.value === arac)) aracEl.value = arac;
   const liste = modelListe[arac] || [];
   const seciliM = tercihModel || localStorage.getItem("konseyShbModel_" + arac) || "";
-  const ekstra = seciliM && seciliM !== "ana oturum" && seciliM !== "?" && !/\s/.test(seciliM) && !liste.some(m => m.id === seciliM)
+  const ekstra = seciliM && seciliM !== "ana oturum" && seciliM !== "?" && !/\s/.test(seciliM) && !liste.length
     ? `<option value="${esc(seciliM)}" selected>${esc(seciliM)}</option>` : "";
   modelEl.innerHTML = ekstra + (liste.length
     ? liste.map(m => `<option value="${esc(m.id)}" ${m.id === seciliM ? "selected" : ""}>${esc(m.ad)}</option>`).join("")
@@ -3589,7 +3606,8 @@ $("#tuval").addEventListener("wheel", e => {
 function devamModelDoldur(arac, seciliModel) {
   const liste = modelListe[arac] || [];
   const gecerli = seciliModel && seciliModel !== "ana oturum" && seciliModel !== "?" && !/\s/.test(seciliModel);
-  const ekstra = gecerli && !liste.some(m => m.id === seciliModel)
+  // liste doluyken listede olmayan (eski/yanlış) model seçili gelmesin: aynı hatalı model her turda tekrarlanıyordu
+  const ekstra = gecerli && !liste.length
     ? `<option value="${esc(seciliModel)}" selected>${esc(seciliModel)}</option>` : "";
   const secenekler = ekstra + liste.map(m => `<option value="${esc(m.id)}" ${m.id === seciliModel ? "selected" : ""}>${esc(m.ad)}</option>`).join("");
   $("#devamModel").innerHTML = secenekler || `<option value="">(önce MODELLER sekmesinden ekle)</option>`;

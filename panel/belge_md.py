@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-DONUSTURUCU_SURUM = "konsey-md-2"
+DONUSTURUCU_SURUM = "konsey-md-3"
 KAYNAK_BAYT_SINIR = 25_000_000
 ZIP_ACIK_BAYT_SINIR = 100_000_000
 ZIP_PARCA_SINIR = 10_000
@@ -833,7 +833,7 @@ def _pdf_ocr_sayfa(yol: Path, sayfa_no: int) -> dict | None:
             [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", f"& {{\n{_OCR_PS_KOD}\n}} -PdfPath $env:KONSEY_OCR_PDF -PageNumber ([int]$env:KONSEY_OCR_SAYFA)"],
             capture_output=True,
             env={**os.environ, "KONSEY_OCR_PDF": str(yol), "KONSEY_OCR_SAYFA": str(sayfa_no)},  # -Command'da $args boş kalır; yol ortam değişkeniyle geçer
-            timeout=25,
+            timeout=60,  # makine meşgulken PowerShell/WinRT soğuk açılışı 25 sn'yi aşabiliyor
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         out = r.stdout.decode("utf-8", "replace").strip()
@@ -861,6 +861,8 @@ def _oku_pdf(yol: Path) -> dict:
             for i, page in enumerate(doc, 1):
                 metin = page.get_text("text") or ""
                 gorsel_var = bool(page.get_images(full=False))
+                if not gorsel_var and len(metin.strip()) < 20:  # yazısı eğriye çevrilmiş/vektör çizim sayfa: OCR yine okuyabilir
+                    gorsel_var = bool(page.get_drawings())
                 sayfalar.append((i, metin, gorsel_var))
     except ImportError:
         import pypdf
@@ -1332,6 +1334,7 @@ def _onbellek_yukle(dizin: Path, kaynak_yol: str, kaynak_hash: str) -> dict | No
             or paket.get("kaynak_hash") != kaynak_hash
             or paket.get("yol") != kaynak_yol
             or paket.get("surum") != DONUSTURUCU_SURUM
+            or paket.get("durum") == "ocr_needed"  # eksik/zaman aşımına uğramış OCR önbellekte kalmasın: yeniden denensin
             or paket.get("manifest_yol") != str(manifest)
         ):
             return None
