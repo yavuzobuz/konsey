@@ -830,8 +830,9 @@ def _pdf_ocr_sayfa(yol: Path, sayfa_no: int) -> dict | None:
         return None
     try:
         r = subprocess.run(
-            [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", f"& {{\n{_OCR_PS_KOD}\n}} -PdfPath $args[0] -PageNumber ([int]$args[1])", str(yol), str(sayfa_no)],
+            [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", f"& {{\n{_OCR_PS_KOD}\n}} -PdfPath $env:KONSEY_OCR_PDF -PageNumber ([int]$env:KONSEY_OCR_SAYFA)"],
             capture_output=True,
+            env={**os.environ, "KONSEY_OCR_PDF": str(yol), "KONSEY_OCR_SAYFA": str(sayfa_no)},  # -Command'da $args boş kalır; yol ortam değişkeniyle geçer
             timeout=25,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
@@ -1637,10 +1638,15 @@ def ekleri_md_birlestir(
             f"- [DOSYA] {paket.get('ad', p.name)} ({boyut:,} bayt, durum: {durum})".replace(",", "."),
             f"Yerel dosya yolu: {paket.get('yol', p)}",
         ]
-        if paket.get("md_yol"):
-            secim = bolum_sec(paket, gorev, min(int(dosya_butce), kalan))
+        secim = bolum_sec(paket, gorev, min(int(dosya_butce), kalan)) if paket.get("md_yol") else None
+        # Taranmış belgede OCR da metin çıkaramadıysa md yalnız yer tutucu satırlardan ibarettir; gürültü olarak gönderme.
+        if secim and durum == "ocr_needed" and len(re.sub(r"(?m)^(###.*|\[PDF sayfa \d+: metin okunamadı.*\])$", "", secim["metin"]).strip()) < 20:
+            blok.append("Taranmış belge: metin çıkarılamadı (OCR da okuyamadı). MD dönüşümü kullanılmadı; orijinal dosyayı doğrudan (PDF/görüntü olarak) incele.")
+        elif secim:
             kalan = max(0, kalan - len(secim["metin"]))
             okunmamis = secim["okunmamis"]
+            if any("görüntüden okundu" in u for u in paket.get("uyarilar") or []):
+                blok.append("Not: metin tarama/OCR ile okundu ve hata içerebilir; orijinal dosya esastır, tarih/tutar/numaraları orada doğrula.")
             blok.append(f"MD yolu: {paket['md_yol']}")
             blok.append(f"Manifest yolu: {paket['manifest_yol']}")
             blok.append(
