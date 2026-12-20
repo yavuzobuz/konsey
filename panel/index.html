@@ -683,34 +683,25 @@
 <div id="onayArka" hidden>
   <section id="onayPanel" aria-labelledby="onayPanelBaslik" role="dialog" aria-modal="true">
     <div class="onayPanelUst">
-      <h2 id="onayPanelBaslik">İZİN VE ONAYLAR</h2>
+      <h2 id="onayPanelBaslik">KALICI İZİNLER</h2>
       <div class="onayPanelUstSag">
         <button type="button" id="onayYenileBtn" data-ikon="yenile">Yenile</button>
         <button type="button" id="onayPanelKapat" aria-label="İzinler panelini kapat">✕ Kapat</button>
       </div>
     </div>
     <div class="onayPanelGovde">
+      <div class="bilgi">Onay istekleri ilgili sohbetin içinde görünür ve orada verilir. Burada yalnızca kalıcı izin ayarları ve geçmiş bulunur.</div>
       <div class="izinKart">
-        <h3 class="izinKartBaslik"><span>1 · Bekleyen Canlı Onaylar</span><span id="onayCanliSayi" class="etiket">0</span></h3>
-        <div id="onayBos" class="bilgi">Şu anda onayınızı bekleyen işlem yok.</div>
-        <div id="onayPanelIstekler"></div>
-      </div>
-      <div class="izinKart">
-        <h3 class="izinKartBaslik"><span>2 · İzin Bekleyen İşler</span><span id="izinYenidenSayi" class="etiket">0</span></h3>
-        <div id="izinYeniden" class="bilgi">Yükleniyor…</div>
-      </div>
-      <div class="izinKart">
-        <h3 class="izinKartBaslik"><span>3 · Kalıcı İzinler</span><span id="izinKaliciSayi" class="etiket">0</span></h3>
+        <h3 class="izinKartBaslik"><span>1 · Kalıcı İzinler</span><span id="izinKaliciSayi" class="etiket">0</span></h3>
         <div id="izinKaliciListe" class="izinListe"><span class="bilgi">Yükleniyor…</span></div>
       </div>
       <div class="izinKart">
-        <h3 class="izinKartBaslik"><span>4 · İzin Geçmişi</span><span id="izinGecmisSayi" class="etiket">0</span></h3>
+        <h3 class="izinKartBaslik"><span>2 · İzin Geçmişi</span><span id="izinGecmisSayi" class="etiket">0</span></h3>
         <div id="izinGecmis" class="izinListe"><span class="bilgi">Yükleniyor…</span></div>
       </div>
       <div class="izinKart">
-        <h3 class="izinKartBaslik"><span>5 · Telegram Uzaktan Erişim Kapsamı</span></h3>
+        <h3 class="izinKartBaslik"><span>3 · Telegram Uzaktan Erişim Kapsamı</span></h3>
         <div id="izinTelegram" class="bilgi">Yükleniyor…</div>
-        <div class="bilgi">Devam eden işlemlerin onay istekleri burada görünür. Dosya okuma iznine takılan işlere 2. bölümden izin verip yeniden başlatabilirsiniz.</div>
       </div>
     </div>
   </section>
@@ -3392,8 +3383,12 @@ function sohbetSayfaCiz(sonaKaydir = false) {
     if (enAltta) requestAnimationFrame(() => { akis.scrollTop = akis.scrollHeight; });
   }
 
-  onayIstekleriCiz($("#shbOnayKutu"), onaylariTopla([u]));
-  izinKutuCiz(u, $("#shbIzinKutu"), "shbIzin");
+  // Onaylar sohbetin içinde: bu konuşmanın turları ve alt görevleri (ekip üyeleri) dahil.
+  const ilgili = shbIlgiliKayitlar(turlar, kayitHarita);
+  const shbOnaylar = onaylariTopla(ilgili);
+  $("#shbOnayKutu").hidden = !shbOnaylar.size;
+  onayIstekleriCiz($("#shbOnayKutu"), shbOnaylar);
+  izinKutuCiz(ilgili.find(izinBekliyorMu) || u, $("#shbIzinKutu"), "shbIzin");  // shortcut: aynı anda tek izin kutusu; ilk bekleyen gösterilir
 
   const panelOturum = u.id.startsWith("s:");
   $("#shbIpucu").textContent = panelOturum
@@ -3837,7 +3832,7 @@ function izinKutuCiz(u, k = $("#izinKutu"), onek = "izin") {
       const r = await post("/api/izin-ver", {id: u.id, secimler, kalici});
       durum(kalici ? "Kalıcı izin eklendi, işlem yeniden başlatıldı ✓" : "İzin verildi, işlem yeniden başlatıldı ✓");
       await yenile(); if (sohbetGosterimAc(r.id)) await yenile();
-      if (gorunum === "sohbet") sohbetAc(r.id); else cekmeceAc(r.id);
+      if (gorunum === "sohbet") sohbetAc(onayKokId(r.id)); else cekmeceAc(r.id);  // sohbette aynı konuşmada kal
     } catch (e) { durum("HATA: " + e.message, true); btn.disabled = false; }
   };
 }
@@ -3915,6 +3910,31 @@ function onayIstekleriCiz(kutu, istekler) {
   };
 }
 
+const izinBekliyorMu = x => (x?.arac === "agy" || x?.arac === "codex") && x.durum === "hata" && !x.izin_verildi
+  && !!((x.izin_bekleyen || []).length || x.izin_belirsiz_neden || x.izin_dogrulandi === false);
+function shbIlgiliKayitlar(turlar, harita) {
+  const sonuc = [], gorulen = new Set(), kuyruk = [...turlar];
+  while (kuyruk.length && sonuc.length < 200) {
+    const x = kuyruk.shift();
+    if (!x || gorulen.has(x.id)) continue;
+    gorulen.add(x.id); sonuc.push(x);
+    for (const a of (x.alt || [])) kuyruk.push(harita.get(a));
+  }
+  return sonuc;
+}
+function onayKokId(id) {  // isteğin ait olduğu en üst konuşma (alt görev -> üst kart)
+  const harita = new Map([...(son?.uyeler || []), ...(son?.oturumlar || [])].map(x => [x.id, x]));
+  let x = harita.get(id), adim = 0;
+  while (x?.ust && harita.has(x.ust) && adim++ < 20) x = harita.get(x.ust);
+  return x ? x.id : id;
+}
+function onaySohbetineGit(istekler) {
+  const ilk = [...istekler.values()][0];
+  if (!ilk) return false;
+  onayPanelGoster(false);
+  sohbetAc(onayKokId(ilk.oturum.id));
+  return true;
+}
 function onayPanelGoster(acik) {
   const arka = $("#onayArka");
   if (arka) arka.hidden = !acik;
@@ -3931,18 +3951,14 @@ async function izinOzetYukle() {
     izinOzet = await r.json();
     if (!r.ok) throw new Error(izinOzet.hata || "yetkisiz");
     izinBolumCiz();
-  } catch (e) { for (const id of ["izinYeniden", "izinKaliciListe", "izinGecmis", "izinTelegram"]) $("#" + id).textContent = "Alınamadı: " + e.message; }
+  } catch (e) { for (const id of ["izinKaliciListe", "izinGecmis", "izinTelegram"]) $("#" + id).textContent = "Alınamadı: " + e.message; }
   finally { izinYukleniyor = false; }
 }
 function izinBolumCiz() {
   const o = izinOzet || {};
-  const yeniden = o.yeniden_calistirma || [], kalici = o.kalici_izinler || [], gecmis = o.gecmis || [], tg = o.telegram || {};
-  if ($("#izinYenidenSayi")) $("#izinYenidenSayi").textContent = String(yeniden.length);
+  const kalici = o.kalici_izinler || [], gecmis = o.gecmis || [], tg = o.telegram || {};
   if ($("#izinKaliciSayi")) $("#izinKaliciSayi").textContent = String(kalici.length);
   if ($("#izinGecmisSayi")) $("#izinGecmisSayi").textContent = String(gecmis.length);
-  $("#izinYeniden").innerHTML = yeniden.length ? yeniden.map(x => `<div class="onayOge"><b>${esc(x.arac)} · ${esc(x.uye)}</b> (${esc(durumEtiket(x.durum))})
-      ${(x.bekleyen || []).map(b => `<br><code>${esc(b.tur)}</code> <span style="overflow-wrap:anywhere">${esc(b.hedef)}</span>`).join("")}
-      <div class="satir" style="margin:6px 0 0"><button type="button" data-izin-git="${esc(x.id)}">Karta git / onayla</button></div></div>`).join("") : "Yeniden çalıştırma bekleyen izin yok.";
   $("#izinKaliciListe").innerHTML = kalici.length ? kalici.map((k, i) => {
     const m = String(k || "").match(/^([a-zA-Z0-9_]+)\(([\s\S]*)\)$/);
     const tur = m ? m[1] : "kural";
@@ -3968,7 +3984,6 @@ function izinBolumCiz() {
     <button type="button" id="izinTgGit" style="padding:2px 8px;font-size:11.5px">Telegram Ayarlarına Git</button>
   </div>`;
   $("#izinTgGit")?.addEventListener("click", () => { onayPanelGoster(false); gorunumAyarla("mcp"); });
-  $("#izinYeniden").onclick = e => { const d = e.target.closest("[data-izin-git]"); if (d) { onayPanelGoster(false); if (gorunum === "canvas") cekmeceAc(d.dataset.izinGit); else sohbetAc(d.dataset.izinGit); } };
   $("#izinKaliciListe").onclick = async e => {
     const hedefEl = e.target.closest(".izinKuralHedef");
     if (hedefEl) { hedefEl.classList.toggle("acik"); return; }
@@ -3979,23 +3994,23 @@ function izinBolumCiz() {
   };
 }
 setInterval(() => { if ($("#onayArka") && !$("#onayArka").hidden) izinOzetYukle(); }, 5000);
-$("#onayPanelAc").onclick = () => onayPanelGoster($("#onayArka").hidden);
+$("#onayPanelAc").onclick = () => { if (!onaySohbetineGit(bekleyenOnaylar)) onayPanelGoster($("#onayArka").hidden); };
 $("#onayPanelKapat")?.addEventListener("click", () => onayPanelGoster(false));
 $("#onayYenileBtn")?.addEventListener("click", () => izinOzetYukle());
 $("#onayArka")?.addEventListener("click", e => { if (e.target === $("#onayArka")) onayPanelGoster(false); });
 addEventListener("keydown", e => { if (e.key === "Escape" && $("#onayArka") && !$("#onayArka").hidden && $("#modalArka").hidden) onayPanelGoster(false); });
 
-let oncekiOnaylar = new Set();
+let oncekiOnaylar = new Set(), bekleyenOnaylar = new Map();
 function onayPanelCiz(durumVerisi) {
   const istekler = onaylariTopla([...(durumVerisi.uyeler || []), ...(durumVerisi.oturumlar || [])]);
   const sayi = istekler.size ? `(${istekler.size})` : "";
   if ($("#onaySayisi").textContent !== sayi) $("#onaySayisi").textContent = sayi;
-  if ($("#onayCanliSayi")) $("#onayCanliSayi").textContent = String(istekler.size);
   $("#onayPanelAc").toggleAttribute("data-bekliyor", !!istekler.size);
-  $("#onayBos").hidden = !!istekler.size;
-  if ([...istekler.keys()].some(kimlik => !oncekiOnaylar.has(kimlik))) onayPanelGoster(true);
+  const yeniler = new Map([...istekler].filter(([kimlik]) => !oncekiOnaylar.has(kimlik)));
   oncekiOnaylar = new Set(istekler.keys());
-  onayIstekleriCiz($("#onayPanelIstekler"), istekler);
+  bekleyenOnaylar = istekler;
+  const acikSohbetteMi = ([, {oturum}]) => gorunum === "sohbet" && shbAktifId && onayKokId(oturum.id) === onayKokId(shbAktifId);
+  if (yeniler.size && ![...yeniler].some(acikSohbetteMi)) onaySohbetineGit(yeniler);
 }
 
 function onayKutuCiz(u) {
