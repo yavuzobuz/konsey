@@ -656,6 +656,8 @@
   [data-ikon="sag"] { --konsey-ikon:"\e8e2"; }
   [data-ikon="yasla"] { --konsey-ikon:"\e700"; }
   [data-ikon="madde"] { --konsey-ikon:"\e8fd"; }
+  [data-ikon="ses"] { --konsey-ikon:"\e767"; }
+  #shbSesli[aria-pressed="true"] { background:var(--g); color:#000; border-color:var(--g); }
   #temaDugme { padding:4px 8px; border-radius:6px; flex:none; }
   body.sadeUst #temaDugme { padding:2px 6px; }
   /* ---- açık tema: koyu tasarım ters çevrilir; renkler ters çevrilince koyu yeşil/kırmızı kalsın diye önceden açıldı ---- */
@@ -912,6 +914,7 @@
                   <select id="shbEfor" class="shbPillSel" aria-label="Düşünme derinliği"></select>
                 </div>
                 <div class="shbBesteciSag">
+                  <button type="button" id="shbSesli" data-ikon="ses" aria-pressed="false">Sesli</button>
                   <button type="button" id="shbDikte" data-ikon="mikrofon" data-tek-ikon title="Sesle yazdır" aria-label="Sesle yazdır"></button>
                   <button type="button" id="shbGonder" data-ikon="baslat">Gönder</button>
                 </div>
@@ -1726,7 +1729,8 @@ const dikteDurdur = () => {
 };
 async function dikte(hedef, dugme) {
   if (dikteAktif) return dikteDurdur(); // aç/kapa
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  window.speechSynthesis?.cancel();  // konuşmaya başlayınca okuma susar; mikrofon okunan sesi yazıya dökmesin
+  const SR =window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return durum("Bu tarayıcı dikteyi desteklemiyor (Edge ya da Chrome gerekir)", true);
   if (localStorage.getItem("konseyDikteOnay") !== "1") {
     if (!await onayModal("Dikte, sesini tarayıcının konuşma tanıma servisine (Edge: Microsoft, Chrome: Google) gönderir.\nKişisel veri / KVKK kapsamındaki bilgileri dikte etme.", {baslik: "// DİKTE — GİZLİLİK", onayYazi: "ANLADIM, BAŞLAT"})) return;
@@ -1794,6 +1798,112 @@ async function dikte(hedef, dugme) {
   try { yeni().start(); } catch (err) { k.hata = true; bitir("Dikte başlatılamadı: " + err.message, true); }
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) dikteDurdur(); });
+
+// ---- sesli okuma: tarayıcının seslendirmesi (Edge'de doğal Türkçe sesler). Yalnız modelin cevabı okunur; kod, tablo, yol ve uzun kısım okunmaz ----
+const SES_SINIR = 420;  // okunacak en uzun metin (karakter); fazlası cümle sınırında kesilir, "Devamı ekranda." denir
+const shbSonCevap = new Map();  // tur id -> sohbet ekranında gösterilen son cevap metni (shbYanitHtml doldurur)
+const sesGozlem = new Map();    // kayıt id -> {aktif, base, cevap, onay}: yalnız sesli sohbet açıkken görülen bitişler okunur
+let sesSecili = null, sesUyarildi = false;
+const sesliAcik = () => localStorage.getItem("konseySesliSohbet") === "1";
+function sesSec() {
+  const tr = (window.speechSynthesis?.getVoices() || []).filter(v => /^tr/i.test(v.lang));
+  sesSecili = tr.find(v => /natural|online/i.test(v.name)) || tr[0] || null;
+}
+window.speechSynthesis?.addEventListener?.("voiceschanged", sesSec);
+function sesMetni(md, sinir = SES_SINIR) {
+  const ham = String(md || "");
+  const kodVar = /```|^( {4}|\t)\S/m.test(ham);
+  let t = ham.replace(/```[\s\S]*?(```|$)/g, "\n")           // kod blokları
+    .replace(/`[^`\n]*`/g, "\u0000")                          // satır içi kod (\u0000: bu cümle aşağıda bütünüyle atlanır)
+    .replace(/^\s*\|.*$/gm, "")                               // tablo satırları
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")                // bağlantı -> yalnız metni
+    .replace(/https?:\/\/\S+/g, "\u0000")
+    .replace(/[A-Za-z]:[\\/][^\s"'<>|]*/g, "\u0000")          // dosya yolları
+    .replace(/\p{Extended_Pictographic}/gu, " ")
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+•]|\d+[.)])\s+/gm, "")    // başlık, alıntı, madde işaretleri
+    .replace(/[*_~#>|=]{1,}/g, " ")
+    .replace(/([^\s.!?:;,])[ \t]*\n+/g, "$1. ")               // noktasız biten satır (başlık, madde) ayrı cümle olsun
+    .replace(/\s+/g, " ").trim();
+  // kod, yol ya da bağlantı geçen cümle okunursa "bkz. ve ile" gibi kırık kalır: o cümleler atlanır
+  const cumleler = (t.match(/[^.!?…]+(?:[.!?…]+["')]*|$)\s*/g) || []).filter(c => !c.includes("\u0000") && /[\p{L}\d]/u.test(c));
+  t = cumleler.join("").trim();
+  if (!t) return kodVar || ham.trim() ? "Cevap kod ya da dosya bilgisi içeriyor, ekranda görebilirsin." : "";
+  if (t.length <= sinir) return t;
+  let k = "";
+  for (const c of cumleler) { if ((k + c).length > sinir) break; k += c; }
+  if (!k) k = t.slice(0, sinir).replace(/\s+\S*$/, "") + ".";
+  return k.trim() + " Devamı ekranda.";
+}
+function iyelik(ad) {
+  const bilinen = {claude: "Claude'un", codex: "Codex'in", agy: "Agy'nin", openrouter: "OpenRouter'ın", opencode: "OpenCode'un"};
+  const a = String(ad || "").trim();
+  if (bilinen[a.toLowerCase()]) return bilinen[a.toLowerCase()];
+  if (!a) return "Asistanın";
+  const ad2 = a[0].toLocaleUpperCase("tr") + a.slice(1);
+  const unluler = a.toLocaleLowerCase("tr").match(/[aeıioöuü]/g) || ["e"], u = unluler.at(-1);
+  const ek = /[aı]/.test(u) ? "ın" : /[ei]/.test(u) ? "in" : /[ou]/.test(u) ? "un" : "ün";
+  return `${ad2}'${/[aeıioöuü]$/i.test(a) ? "n" : ""}${ek}`;
+}
+// Panelden başlayan her Claude kartı "Kontrolcü" adını taşır; ekip çalışmasında model seçilmez (sunucu "ana oturum" yazar), Tek Asistan'da seçilir.
+const ekipMi = t => /kontrolc/i.test(t?.uye || "") && (t?.model || "ana oturum") === "ana oturum";
+const konusanAd = t => ekipMi(t) ? "Konseyin" : iyelik(t?.arac || t?.uye);
+// ekip üyesinin konuşan adı: Claude alt ajanı model adıyla (Sonnet, Opus), CLI üyesi takımdaki kısa adıyla (Astra, Codex)
+const uyeAd = k => iyelik(k?.arac === "claude"
+  ? ((k.model || "").match(/opus|sonnet|haiku|fable/i)?.[0] || "claude")
+  : (/^[\p{L}\d.\-]{1,20}$/u.test((k?.uye || "").replace(/\s*\(tek\)$/, "")) ? k.uye.replace(/\s*\(tek\)$/, "") : k?.arac));
+const dinliyor = () => !!(dikteAktif && !dikteAktif.dur);  // dikte açıkken kendiliğinden okuma susar: mikrofon okunanı yazıya dökmesin
+function sesSoyle(metin, kes = false) {
+  const ss = window.speechSynthesis;
+  if (!ss || !metin) return;
+  if (kes) ss.cancel();
+  if (!sesSecili) sesSec();
+  if (!sesSecili && !sesUyarildi) { sesUyarildi = true; durum("Türkçe ses bulunamadı: Edge'i kullanın ya da Windows'a Türkçe konuşma paketi ekleyin", true); }
+  const s = new SpeechSynthesisUtterance(metin);
+  s.lang = sesSecili?.lang || "tr-TR"; if (sesSecili) s.voice = sesSecili;
+  s.rate = 1.05;
+  ss.speak(s);
+}
+async function sesOnay() {
+  if (localStorage.getItem("konseySesOnay") === "1") return true;
+  if (!await onayModal("Sesli okuma tarayıcının seslendirme sesini kullanır. Edge'in doğal (Online / Natural) seslerinde okunan metin Microsoft'un seslendirme servisine gönderilir.\nMüvekkil ya da kişisel veri içeren cevapları sesli okutmamaya dikkat et.", {baslik: "// SESLİ OKUMA — GİZLİLİK", onayYazi: "ANLADIM, AÇ"})) return false;
+  localStorage.setItem("konseySesOnay", "1");
+  return true;
+}
+function sesliDugmeCiz() {
+  const d = $("#shbSesli"); if (!d) return;
+  const acik = sesliAcik();
+  d.setAttribute("aria-pressed", String(acik));
+  d.title = acik ? "Sesli sohbet açık: cevaplar kendiliğinden okunur (kapatmak için tıkla)" : "Sesli sohbet: cevaplar kendiliğinden okunsun";
+}
+const SES_ALINDI = {takim: ["Anladım, konseyi işe alıyorum.", "Tamam, konseyi topluyorum."], tek: ["Anladım, araştırmaya başlıyorum.", "Tamam, hemen bakıyorum."], devam: ["Anladım, devam ediyorum.", "Tamam, üzerinde çalışıyorum."]};
+function sesAlindi(tur, id) {
+  if (!sesliAcik()) return;
+  const l = SES_ALINDI[tur]; if (!dinliyor()) sesSoyle(l[Math.floor(Math.random() * l.length)], true);
+  if (id) sesGozlem.set(id, {aktif: true, base: shbSonCevap.get(id) || "", cevap: "", onay: false});  // hızlı biten iş de iki yoklama arasında kaçmasın
+}
+// sohbet ekranı çizildikten sonra: açık konuşmanın turları ve alt görevleri için biten işi okur
+function sesliKontrol(turlar, ilgili) {
+  const ses = sesliAcik() && !dinliyor(), turIdler = new Set(turlar.map(t => t.id));
+  const ekip = turlar.some(ekipMi);  // Tek Asistan'da alt görevler modelin kendi yardımcılarıdır; yalnız ekip üyelerinin cevabı okunur
+  for (const k of ilgili) {
+    const ana = turIdler.has(k.id), aktif = aktifMi(k), g = sesGozlem.get(k.id);
+    if (!ana && !ekip) continue;
+    const cevap = ana ? (shbSonCevap.get(k.id) || "") : (k.cikti || [...(k.olaylar || [])].reverse().find(o => o.tur === "dedi")?.metin || "");
+    if (ses && g) {
+      if (k.durum === "bekliyor" && !g.onay) sesSoyle("Devam etmem için onayın gerekiyor.");
+      if (g.aktif && !aktif) {
+        if (k.durum === "hata") sesSoyle(ana ? "İşlem tamamlanamadı, ayrıntı ekranda." : `${uyeAd(k)} işi tamamlanamadı.`);
+        else if (cevap && cevap !== g.base) {
+          const m = sesMetni(cevap, ana ? SES_SINIR : 260);
+          if (m) sesSoyle(`${ana ? konusanAd(k) : uyeAd(k)} cevabı şöyle: ${m}`);
+        }
+      }
+    }
+    sesGozlem.set(k.id, aktif
+      ? {aktif: true, base: g ? (g.aktif ? g.base : g.cevap) : "", cevap, onay: k.durum === "bekliyor"}
+      : {aktif: false, base: "", cevap, onay: false});
+  }
+}
 
 // ---- takım editörü ----
 function takimCiz() {
@@ -3262,6 +3372,7 @@ function shbYanitHtml(tur) {
     const hamCikti = sonSeg
       ? (tur.cikti && (!aktifMi(tur) || segler.length === 1) ? tur.cikti : segCevapMetni)
       : segCevapMetni;
+    if (sonSeg) shbSonCevap.set(tur.id, hamCikti || "");
 
     let icerikHtml = "";
     if (hamCikti && metinBelgesiMi(hamCikti)) {
@@ -3282,6 +3393,7 @@ function shbYanitHtml(tur) {
 
     const aksiyonHtml = (sonSeg && hamCikti)
       ? `<div class="shbAltAksiyon">
+          <button type="button" data-shb-oku="${esc(tur.id)}" data-ikon="ses" title="Cevabı sesli oku (kod ve uzun kısımlar okunmaz); okurken tıklarsan susar">Sesli Oku</button>
           <button type="button" data-shb-kopyala="${esc(tur.id)}" data-ikon="kopyala">Kopyala</button>
           <button type="button" data-shb-editor="${esc(tur.id)}" data-ikon="duzenle">Metin Editörüne Aktar</button>
           <button type="button" data-shb-obsidian="${esc(tur.id)}" data-ikon="kaydet">Obsidian'a Kaydet</button>
@@ -3420,6 +3532,7 @@ function sohbetSayfaCiz(sonaKaydir = false) {
   $("#shbOnayKutu").hidden = !shbOnaylar.size;
   onayIstekleriCiz($("#shbOnayKutu"), shbOnaylar);
   izinKutuCiz(ilgili.find(izinBekliyorMu) || u, $("#shbIzinKutu"), "shbIzin");  // shortcut: aynı anda tek izin kutusu; ilk bekleyen gösterilir
+  sesliKontrol(turlar, ilgili);
 
   const panelOturum = u.id.startsWith("s:");
   $("#shbIpucu").textContent = panelOturum
@@ -3526,6 +3639,24 @@ $("#shbKlasorEkBtn")?.addEventListener("click", async () => {
   } catch (e) { durum("HATA: " + e.message, true); }
 });
 $("#shbDikte")?.addEventListener("click", e => dikte($("#shbMetin"), e.currentTarget));
+sesliDugmeCiz();
+$("#shbSesli")?.addEventListener("click", async () => {
+  if (!window.speechSynthesis) return durum("Bu tarayıcı sesli okumayı desteklemiyor (Edge önerilir)", true);
+  if (sesliAcik()) { localStorage.setItem("konseySesliSohbet", "0"); speechSynthesis.cancel(); }
+  else { if (!await sesOnay()) return; localStorage.setItem("konseySesliSohbet", "1"); sesSoyle("Sesli sohbet açık.", true); }
+  sesliDugmeCiz();
+});
+$("#shbMesajlar")?.addEventListener("click", async e => {
+  const ob = e.target.closest("[data-shb-oku]");
+  if (!ob) return;
+  if (!window.speechSynthesis) return durum("Bu tarayıcı sesli okumayı desteklemiyor (Edge önerilir)", true);
+  if (speechSynthesis.speaking) return speechSynthesis.cancel();
+  if (!await sesOnay()) return;
+  const t = [...(son?.uyeler || []), ...(son?.oturumlar || [])].find(x => x.id === ob.dataset.shbOku);
+  const m = sesMetni(shbSonCevap.get(ob.dataset.shbOku) || kayitMetniAl(t));
+  if (!m) return durum("Okunacak metin yok", true);
+  sesSoyle(`${konusanAd(t)} cevabı şöyle: ${m}`, true);
+});
 
 async function shbGonder() {
   if (shbGonderiyor) return;
@@ -3546,6 +3677,7 @@ async function shbGonder() {
       $("#shbMetin").value = ""; shbEkler = []; ekleriCiz("shb");
       durum("Görev başlatıldı ✓");
       const yeniId = r.id || ("s:" + r.oturum);
+      sesAlindi(hedef, yeniId);
       await yenile(); if (sohbetGosterimAc(yeniId, r.oturum)) await yenile();
       sohbetAc(yeniId);
     } else {
@@ -3559,6 +3691,7 @@ async function shbGonder() {
       }
       $("#shbMetin").value = ""; shbEkler = []; ekleriCiz("shb");
       durum("Mesaj gönderildi ✓");
+      sesAlindi("devam", r.id || u.id);
       shbAktifId = r.id || u.id;
       localStorage.setItem("konseyShbAktifId", shbAktifId);
       shbSonSyncId = "__yok__";
