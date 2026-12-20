@@ -1729,7 +1729,6 @@ const dikteDurdur = () => {
 };
 async function dikte(hedef, dugme) {
   if (dikteAktif) return dikteDurdur(); // aç/kapa
-  window.speechSynthesis?.cancel();  // konuşmaya başlayınca okuma susar; mikrofon okunan sesi yazıya dökmesin
   const SR =window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return durum("Bu tarayıcı dikteyi desteklemiyor (Edge ya da Chrome gerekir)", true);
   if (localStorage.getItem("konseyDikteOnay") !== "1") {
@@ -1761,11 +1760,11 @@ async function dikte(hedef, dugme) {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const s = e.results[i][0].transcript;
         if (!e.results[i].isFinal) { gecici += s; continue; }
-        if (!s.trim()) continue;
+        if (!s.trim() || yankiMi(s)) continue;  // hoparlörden okunan cevap mikrofona dönerse yazılmaz
         hedef.value += (hedef.value && !/\s$/.test(hedef.value) ? " " : "") + s.trim();
         hedef.dispatchEvent(new Event("input", {bubbles: true}));
       }
-      yaz(gecici || "Dinliyor… konuş");
+      yaz(gecici && !yankiMi(gecici) ? gecici : "Dinliyor… konuş");
     };
     rec.onstart = rec.onaudiostart = () => { clearTimeout(zt); if (!k.hata) yaz("Dinliyor… konuş"); };
     rec.onerror = e => {
@@ -1846,21 +1845,31 @@ function iyelik(ad) {
 }
 // Panelden başlayan her Claude kartı "Kontrolcü" adını taşır; ekip çalışmasında model seçilmez (sunucu "ana oturum" yazar), Tek Asistan'da seçilir.
 const ekipMi = t => /kontrolc/i.test(t?.uye || "") && (t?.model || "ana oturum") === "ana oturum";
-const konusanAd = t => ekipMi(t) ? "Konseyin" : iyelik(t?.arac || t?.uye);
+// "X'in cevabı şöyle" girişi yalnız ekip sohbetinde: tek asistanda konuşan zaten belli, cevap doğrudan okunur
+const cevapGiris = t => ekipMi(t) ? "Konseyin cevabı şöyle: " : "";
 // ekip üyesinin konuşan adı: Claude alt ajanı model adıyla (Sonnet, Opus), CLI üyesi takımdaki kısa adıyla (Astra, Codex)
 const uyeAd = k => iyelik(k?.arac === "claude"
   ? ((k.model || "").match(/opus|sonnet|haiku|fable/i)?.[0] || "claude")
   : (/^[\p{L}\d.\-]{1,20}$/u.test((k?.uye || "").replace(/\s*\(tek\)$/, "")) ? k.uye.replace(/\s*\(tek\)$/, "") : k?.arac));
-const dinliyor = () => !!(dikteAktif && !dikteAktif.dur);  // dikte açıkken kendiliğinden okuma susar: mikrofon okunanı yazıya dökmesin
+// Dikte ve okuma aynı anda çalışır: hoparlörden çıkan cümle mikrofona dönerse dikte onu yazmasın diye okunanlar tutulur.
+let sesOkunan = "", sesOkunanBitis = 0;
+const sesKelimeler = t => String(t || "").toLocaleLowerCase("tr").match(/[\p{L}\d]+/gu) || [];
+function yankiMi(s) {
+  if (!window.speechSynthesis?.speaking && Date.now() - sesOkunanBitis > 2000) return false;  // okuma yokken (2 sn pay) her şey kullanıcının sesi
+  const k = sesKelimeler(s), okunan = new Set(sesKelimeler(sesOkunan));
+  return k.length > 0 && k.filter(x => okunan.has(x)).length / k.length >= 0.6;  // shortcut: kelime örtüşmesi; okunanla aynı kelimeleri söyleyen kullanıcı da yutulur, kulaklık en temiz çözüm
+}
 function sesSoyle(metin, kes = false) {
   const ss = window.speechSynthesis;
   if (!ss || !metin) return;
-  if (kes) ss.cancel();
+  if (kes) { ss.cancel(); sesOkunan = ""; }
+  sesOkunan = (sesOkunan + " " + metin).slice(-4000);
   if (!sesSecili) sesSec();
   if (!sesSecili && !sesUyarildi) { sesUyarildi = true; durum("Türkçe ses bulunamadı: Edge'i kullanın ya da Windows'a Türkçe konuşma paketi ekleyin", true); }
   const s = new SpeechSynthesisUtterance(metin);
   s.lang = sesSecili?.lang || "tr-TR"; if (sesSecili) s.voice = sesSecili;
   s.rate = 1.05;
+  s.onend = s.onerror = () => { sesOkunanBitis = Date.now(); };
   ss.speak(s);
 }
 async function sesOnay() {
@@ -1878,12 +1887,12 @@ function sesliDugmeCiz() {
 const SES_ALINDI = {takim: ["Anladım, konseyi işe alıyorum.", "Tamam, konseyi topluyorum."], tek: ["Anladım, araştırmaya başlıyorum.", "Tamam, hemen bakıyorum."], devam: ["Anladım, devam ediyorum.", "Tamam, üzerinde çalışıyorum."]};
 function sesAlindi(tur, id) {
   if (!sesliAcik()) return;
-  const l = SES_ALINDI[tur]; if (!dinliyor()) sesSoyle(l[Math.floor(Math.random() * l.length)], true);
+  const l = SES_ALINDI[tur]; sesSoyle(l[Math.floor(Math.random() * l.length)], true);
   if (id) sesGozlem.set(id, {aktif: true, base: shbSonCevap.get(id) || "", cevap: "", onay: false});  // hızlı biten iş de iki yoklama arasında kaçmasın
 }
 // sohbet ekranı çizildikten sonra: açık konuşmanın turları ve alt görevleri için biten işi okur
 function sesliKontrol(turlar, ilgili) {
-  const ses = sesliAcik() && !dinliyor(), turIdler = new Set(turlar.map(t => t.id));
+  const ses = sesliAcik(), turIdler = new Set(turlar.map(t => t.id));
   const ekip = turlar.some(ekipMi);  // Tek Asistan'da alt görevler modelin kendi yardımcılarıdır; yalnız ekip üyelerinin cevabı okunur
   for (const k of ilgili) {
     const ana = turIdler.has(k.id), aktif = aktifMi(k), g = sesGozlem.get(k.id);
@@ -1895,7 +1904,7 @@ function sesliKontrol(turlar, ilgili) {
         if (k.durum === "hata") sesSoyle(ana ? "İşlem tamamlanamadı, ayrıntı ekranda." : `${uyeAd(k)} işi tamamlanamadı.`);
         else if (cevap && cevap !== g.base) {
           const m = sesMetni(cevap, ana ? SES_SINIR : 260);
-          if (m) sesSoyle(`${ana ? konusanAd(k) : uyeAd(k)} cevabı şöyle: ${m}`);
+          if (m) sesSoyle(ana ? cevapGiris(k) + m : `${uyeAd(k)} cevabı şöyle: ${m}`);
         }
       }
     }
@@ -3655,12 +3664,12 @@ $("#shbMesajlar")?.addEventListener("click", async e => {
   const t = [...(son?.uyeler || []), ...(son?.oturumlar || [])].find(x => x.id === ob.dataset.shbOku);
   const m = sesMetni(shbSonCevap.get(ob.dataset.shbOku) || kayitMetniAl(t));
   if (!m) return durum("Okunacak metin yok", true);
-  sesSoyle(`${konusanAd(t)} cevabı şöyle: ${m}`, true);
+  sesSoyle(cevapGiris(t) + m, true);
 });
 
 async function shbGonder() {
   if (shbGonderiyor) return;
-  dikteDurdur();
+  if (!sesliAcik()) dikteDurdur();  // sesli sohbette mikrofon açık kalır: cevap okunurken sıradaki mesaj dikte edilebilir
   const mesaj = $("#shbMetin").value.trim();
   if (!mesaj && !shbEkler.length) return durum("Lütfen mesajınızı yazın veya dosya ekleyin.", true);
   const u = shbAktifId && son ? [...son.uyeler, ...(son.oturumlar || [])].find(x => x.id === shbAktifId) : null;
