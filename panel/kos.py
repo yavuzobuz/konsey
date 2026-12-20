@@ -482,6 +482,31 @@ def arg_val(argv, flag):
     return None
 
 
+_YOL_RE = re.compile(r'[A-Za-z]:[\\/][^\n"<>|*?]*?\.[A-Za-z0-9]{1,6}(?![\w.])')
+
+
+def ek_notu(gorev, cwd):
+    """Görevde yolu verilen ve çalışma klasörü dışında duran dosyalar varsa üyeye 'incelenecek olan bunlar, klasörü tarama' notu.
+    Kontrolcü görev metnini yeniden yazarken panelin ek notunu düşürebiliyor; kural burada üye düzeyinde zorlanır."""
+    kok = os.path.normcase(os.path.abspath(cwd or ""))
+    yollar = []
+    for m in _YOL_RE.finditer(gorev or ""):
+        y = m.group(0).strip()
+        try:
+            if not os.path.isfile(y):
+                continue
+        except (OSError, ValueError):
+            continue
+        tam = os.path.normcase(os.path.abspath(y))
+        if (not kok or not tam.startswith(kok + os.sep)) and y not in yollar:
+            yollar.append(y)
+    if not yollar:
+        return ""
+    return ("\n\n=== İNCELENECEK DOSYALAR ===\nBu görevin incelenecek kaynakları yalnız şunlardır:\n"
+            + "\n".join(f"- {y}" for y in yollar[:10])
+            + "\nBunları aç ve oku. Çalışma klasörünü, görev açıkça istemedikçe listeleme, tarama veya içindeki dosyaları okuma.\n")
+
+
 def main(argv):
     if len(argv) < 2:
         sys.exit(__doc__)
@@ -568,7 +593,7 @@ def main(argv):
     meta["pid"] = os.getpid()
     yaz()
 
-    gorev = ROL_ONEK.get(uye.get("rol"), "") + gorev  # meta'da özgün görev kalır; üyeye rol notuyla gider
+    gorev = ROL_ONEK.get(uye.get("rol"), "") + gorev + ek_notu(gorev, cwd)  # meta'da özgün görev kalır; üyeye rol/ek notuyla gider
     if uye["arac"] == "openrouter":  # OpenRouter bir CLI değil, API'dir
         return api_calistir(uye, gorev, klasor, meta, yaz)
     if uye["arac"] == "opencode" and not cli_bul("opencode"):  # OpenCode her zaman CLI ile çalışır; API'ye sessizce düşme

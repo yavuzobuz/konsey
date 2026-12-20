@@ -402,7 +402,7 @@ def ilk_gorev(p):
     return ilk_gorev_ve_zaman(p)[0]
 
 
-def claude_uyeler(saat):
+def claude_uyeler(saat, *, kabul=None):
     sinir = time.time() - saat * 3600
     sonuc = []
     gruplar = {}  # aynı işin turları tek CLI oturumunu paylaşır: alt ajan, başladığı anda sürmekte olan turun kartına bağlanır
@@ -410,26 +410,34 @@ def claude_uyeler(saat):
     for s_, b_ in bl_.items():
         gruplar.setdefault(cli_oturum(s_, b_), []).append((b_.get("basla") or 0, s_))
     for mp in glob.glob(str(PROJ / "*" / "*" / "subagents" / "*.meta.json")):
+        meta_yolu = Path(mp)
+        oturum = meta_yolu.parents[1].name
+        # Panelde görünmeyen alt ajanların dökümünü ve görsellerini okumaya gerek yok.
+        if kabul is not None and oturum not in kabul:
+            continue
         jp = mp[:-len(".meta.json")] + ".jsonl"
-        if not os.path.exists(jp) or os.path.getmtime(jp) < sinir:
-            continue
         try:
-            m = json.loads(Path(mp).read_text(encoding="utf-8"))
-        except ValueError:
+            mtime = os.path.getmtime(jp)
+            if mtime < sinir:
+                continue
+            m = json.loads(meta_yolu.read_text(encoding="utf-8"))
+            if not isinstance(m, dict):
+                continue
+            satirlar = kuyruk(jp)
+            guncel = son_zaman(satirlar) or mtime
+            if guncel < sinir:
+                continue
+            gorev, ilk_ts = ilk_gorev_ve_zaman(jp)
+            basla = ilk_ts or os.path.getctime(jp)
+        except (OSError, ValueError):  # döküm silinirse tek kartı atla, tüm durum yanıtını değil
             continue
-        satirlar = kuyruk(jp)
-        guncel = son_zaman(satirlar) or os.path.getmtime(jp)
-        if guncel < sinir:
-            continue
-        gorev, ilk_ts = ilk_gorev_ve_zaman(jp)
-        basla = ilk_ts or os.path.getctime(jp)
         if basla > guncel:
             basla = guncel
         bitti = m.get("finished") or time.time() - guncel > 600  # 10 dk sessizse bitmiş say
-        kayit = {"id": "c:" + Path(jp).stem, "oturum": Path(mp).parents[1].name,
+        kayit = {"id": "c:" + Path(jp).stem, "oturum": oturum,
                  "uye": m.get("description", "alt ajan"), "arac": "claude",
                  "model": m.get("model") or m.get("pickedEffortModel") or "?",
-                 "proje": Path(mp).parents[2].name.split("-")[-1], "basla": basla, "guncel": guncel,
+                 "proje": meta_yolu.parents[2].name.split("-")[-1], "basla": basla, "guncel": guncel,
                  "durum": "bitti" if bitti else "calisiyor", "gorev": gorev, "olaylar": olaylar(satirlar)}
         gorseller = _gorev_gorselleri(gorev)
         if gorseller:
@@ -484,7 +492,7 @@ def _canli_sahibi_yasiyor(m):
     return b is not None and abs(b - m.get("sunucu_basla", 0)) < 5
 
 
-def cli_uyeler(saat):
+def cli_uyeler(saat, *, kabul=None):
     sinir = time.time() - saat * 3600
     sonuc = []
     for mp in RUNS.glob("*/meta.json"):
@@ -496,8 +504,10 @@ def cli_uyeler(saat):
             m["basla"]
         except (OSError, ValueError, KeyError, TypeError):  # bozuk/yarım meta tek kartı atlatır, tüm paneli düşürmez
             continue
+        if kabul is not None and not panele_ait_mi(m, kabul):
+            continue
         m["durdurulabilir"] = True
-        m["olaylar"] = _log_olaylar(log) if log.exists() else []
+        m["olaylar"] = list(_log_olaylar(log)) if log.exists() else []  # aşağıdaki ek notlar önbelleği değiştirmesin
         gorseller = _gorev_gorselleri(m.get("gorev", ""))
         if gorseller:
             m["gorseller"] = gorseller
@@ -650,8 +660,23 @@ def kayit_yaz(sid, giris, sil=False):
         yaz_atomik(BASLATILAN, json.dumps(kayit, ensure_ascii=False, indent=1))
 
 
+BOS_CALISMA = KOK / "klasorsuz-calisma"  # shortcut: klasörsüz işlerin hepsi bu ortak alanı paylaşır; işler karışırsa iş başına alt klasör aç
+
+
+def calisma_klasoru(klasor):
+    """Kullanıcı klasör seçmediyse eski/varsayılan bir klasöre düşülmez: boş çalışma alanı kullanılır."""
+    klasor = str(klasor or "").strip()
+    if klasor:
+        return klasor
+    BOS_CALISMA.mkdir(parents=True, exist_ok=True)
+    return str(BOS_CALISMA)
+
+
 def _konsey_istem_oneki(mod, klasor):
-    return (f"/konsey {'İş modu' if mod == 'is' else 'Danışma modu'}. Çalışma klasörü: {klasor}\n"
+    klasorsuz = os.path.normcase(os.path.abspath(str(klasor or ""))) == os.path.normcase(os.path.abspath(BOS_CALISMA))
+    secmedi = ("(Kullanıcı çalışma klasörü SEÇMEDİ; bu boş bir çalışma alanıdır. Yalnız görevde verilen dosya ve klasörlerle çalış; "
+               "takım dosyasındaki ya da başka bir klasörü tarama. Üyeleri de bu alanda çalıştır.)\n") if klasorsuz else ""
+    return (f"/konsey {'İş modu' if mod == 'is' else 'Danışma modu'}. Çalışma klasörü: {klasor}\n{secmedi}"
             "(Çalışma klasörü yalnız komutların çalıştığı ve dosyaların yazıldığı yerdir; incelenecek şey olmak zorunda değildir. "
             "Kullanıcı 'bu proje/dosya/belge' derse: görevde ekli dosya veya klasör varsa onlar, yoksa çalışma klasörü kastedilmiştir; "
             "hedef gerçekten belirsizse varsayma, kullanıcıya tek soru sor. Üyelere görev verirken kullanıcının isteğini ve ek yollarını aynen aktar.)\n\n"
@@ -4690,9 +4715,9 @@ class TelegramKancalar:
     def kart_baslat(self, metin, secim="claude-sonnet", model_secim=""):
         """(kimlik, ad, run_mu). run_mu: kart RUNS kaydı (Codex/Agy/OpenCode); Claude oturumları baslatilan.json'dadır."""
         takim = takim_oku()
-        klasor = takim.get("klasor", "")
-        if not klasor or not os.path.isdir(klasor):
-            raise telegram_koprusu.Kullanici("Panelde önce çalışma klasörü seç; görev başlatılmadı.")
+        klasor = calisma_klasoru(takim.get("klasor", ""))
+        if not os.path.isdir(klasor):
+            raise telegram_koprusu.Kullanici("Paneldeki çalışma klasörü bulunamadı; görev başlatılmadı.")
         gorev = telegram_koprusu.ON_NOT + metin
         ad = self._ad(metin)
         if secim in ("claude-sonnet", "claude-opus", "claude-haiku"):
@@ -5014,7 +5039,7 @@ class H(BaseHTTPRequestHandler):
             saat = float((qs.get("saat") or ["24"])[0])
             bl_ = baslatilanlar()
             kabul = set(bl_) | {cli_oturum(s_, b_) for s_, b_ in bl_.items()}  # panelin başlattığı oturumlar (kendi kimliği ve CLI oturumu)
-            uyeler = sorted((m for m in cli_uyeler(saat) + claude_uyeler(saat) if panele_ait_mi(m, kabul)),
+            uyeler = sorted((m for m in cli_uyeler(saat, kabul=kabul) + claude_uyeler(saat, kabul=kabul) if panele_ait_mi(m, kabul)),
                             key=lambda x: -(x["guncel"] if x.get("durum") in AKTIF else (x.get("bitis") or x["guncel"])))
             ot = oturumlar(uyeler)
             zincir_isle(uyeler + ot)
@@ -5083,7 +5108,7 @@ class H(BaseHTTPRequestHandler):
             elif self.path == "/api/belge-md-oku":
                 return self.gonder(200, belge_md_oku(d.get("md_yol", "")))
             elif self.path == "/api/baslat":
-                klasor = takim_oku().get("klasor", "")
+                klasor = calisma_klasoru(takim_oku().get("klasor", ""))
                 gorev = skill_birlestir(ekleri_birlestir(d.get("gorev", ""), d.get("ekler"), md_cevir=bool(d.get("md_cevir", True))), d.get("skill", ""), str(d.get("skill_kaynak") or ""))
                 if d.get("hedef") == "tek":
                     return self.gonder(200, {"tamam": True, **tek_baslat(
@@ -6164,6 +6189,9 @@ def test():
     assert "Kullanıcı: birinci" in gec and "Yanıt: y1" in gec and "Kullanıcı: ikinci" in gec and "y2" not in gec
     assert _kayit_cwd("") == {"ham_cwd": "", "cwd": ""}
     assert "danışmak zorundasın" in _konsey_istem_oneki("is", "x")
+    # klasör seçilmediyse eski klasöre düşülmez: boş çalışma alanı + "SEÇMEDİ" notu
+    assert calisma_klasoru("") == str(BOS_CALISMA) and os.path.isdir(BOS_CALISMA) and calisma_klasoru(" C:/x ") == "C:/x"
+    assert "SEÇMEDİ" in _konsey_istem_oneki("is", str(BOS_CALISMA)) and "SEÇMEDİ" not in _konsey_istem_oneki("is", "C:/x")
     assert _tur_alanlari("g", "codex", "m", "özgün", [{"yol": "a"}, {"yol": "a"}])["ekler"] == [{"yol": "a"}]
     assert _claude_jsonl_turlar([{"type": "user", "message": {"content": "soru"}}, {"type": "assistant", "message": {"content": [{"type": "text", "text": "yanıt"}]}}])[0]["yanit"] == "yanıt"
     bos_plan = {"id": "s:test", "oturum": "test", "durum": "bitti", "plan": {"planlanan": [{"id": "u", "ad": "üye"}]}}
@@ -6284,6 +6312,12 @@ def test():
         assert time.time() - t0 < 10 and r["zamanasimi"], r
     # Agy: --effort yalnız adında efor olmayan modele verilir (aksi hâlde Agy "conflicts"/"not supported" hatası verir)
     import kos
+    with tempfile.TemporaryDirectory() as td_ek:  # ek notu: çalışma klasörü dışındaki var olan dosyalar listelenir, içindekiler ve olmayanlar listelenmez
+        dis, ic = Path(td_ek) / "dış belge.pdf", Path(td_ek) / "cw" / "ic.txt"
+        ic.parent.mkdir(); dis.write_text("x"); ic.write_text("x")
+        not_ = kos.ek_notu(f"İncelenecek ek: {dis}\nŞunu da gör: {ic}\nYok: C:\\yok\\olmayan.pdf", str(ic.parent))
+        assert str(dis) in not_ and str(ic) not in not_ and "olmayan.pdf" not in not_ and "tarama" in not_
+        assert kos.ek_notu("dosya yok", str(ic.parent)) == ""
     assert [kos.agy_efor_verilir(m) for m in ("gemini-4-neon-high", "gemini-4-hydrogen-xhigh", "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator", "gemini-4-neon")] == [False, False, False, False, True]
     with tempfile.TemporaryDirectory() as td:
         def agy_cmd(model, efor):

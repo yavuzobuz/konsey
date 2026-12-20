@@ -1829,6 +1829,7 @@ $("#takimKopyala").onclick = async () => {
   takim.takimlar[temiz] = JSON.parse(JSON.stringify(takim.takimlar[takim.aktif])); takim.aktif = temiz; takimKirli = true; takimCiz();
 };
 // ---- çalışma klasörü ----
+const klasorYazi = () => takim?.klasor || "(klasör seçilmedi: boş çalışma alanı)";
 const klasorGecmis = () => { try { const v = JSON.parse(localStorage.getItem("konseyKlasorler") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
 $("#klasor").oninput = e => { takim.klasor = e.target.value.trim(); takimKirli = true; };
 $("#klasorSec").onclick = async () => {
@@ -2119,7 +2120,6 @@ $("#gorevBaslat").onclick = async () => {
   const metin = $("#gorevMetin").value.trim();
   if (!metin && !gorevEkler.length) return durum("Lütfen görev açıklamasını yazın veya bir dosya ekleyin.", true);
   if (takimKirli) return durum("önce takım/klasör değişikliğini KAYDET", true);
-  if (!takim?.klasor) return durum("önce çalışma klasörü seç ve KAYDET", true);
   const ekBilgi = gorevEkler.length ? `\nEklenen belgeler: ${gorevEkler.length} öğe (${gorevEkler.map(e => e.ad).join(", ").slice(0, 120)})` : "";
   const skill = $("#gorevSkill").value;
   const skRec = (skillBirlesik || []).find(x => x.ad === skill), skillKaynak = skRec ? skRec.birincil : "";
@@ -2127,7 +2127,7 @@ $("#gorevBaslat").onclick = async () => {
   if (calismaMod === "tek") {
     const arac = tekAracSec.value, model = $("#tekModel").value.trim();
     if (!model) return durum("önce geçerli bir model seç (yoksa MODELLER sekmesinden ekle)", true);
-    if (!await onayModal(`Asistan (${arac}:${model}) şu klasörde çalışmaya başlasın mı?\n${takim.klasor}${skillBilgi}${ekBilgi}\n\n${metin.slice(0, 300)}`, {baslik: "Görevi Başlat", onayYazi: "Başlat"})) return;
+    if (!await onayModal(`Asistan (${arac}:${model}) şu klasörde çalışmaya başlasın mı?\n${klasorYazi()}${skillBilgi}${ekBilgi}\n\n${metin.slice(0, 300)}`, {baslik: "Görevi Başlat", onayYazi: "Başlat"})) return;
     try {
       const r = await post("/api/baslat", {hedef: "tek", gorev: metin, ekler: gorevEkler, md_cevir: !!ekMdCevirEl?.checked, skill, skill_kaynak: skillKaynak, arac, model, efor: $("#tekEfor").value, salt_oku: $("#tekSaltOku").checked, canli: ["codex", "claude"].includes(arac) && $("#tekCanli").checked});
       $("#gorevMetin").value = ""; gorevEkler = []; ekleriCiz(); durum(r.uyari ? "UYARI: " + r.uyari : `Görev başlatıldı (${arac}) ✓`, !!r.uyari);
@@ -2136,7 +2136,7 @@ $("#gorevBaslat").onclick = async () => {
     } catch (e) { durum("HATA: " + e.message, true); }
     return;
   }
-  if (!await onayModal(`Ekip çalışması şu klasörde başlatılsın mı?\n${takim.klasor}${skillBilgi}${ekBilgi}\n\n${metin.slice(0, 300)}`, {baslik: "Ekibi Başlat", onayYazi: "Başlat"})) return;
+  if (!await onayModal(`Ekip çalışması şu klasörde başlatılsın mı?\n${klasorYazi()}${skillBilgi}${ekBilgi}\n\n${metin.slice(0, 300)}`, {baslik: "Ekibi Başlat", onayYazi: "Başlat"})) return;
   try {
     const r = await post("/api/baslat", {hedef: "takim", gorev: metin, ekler: gorevEkler, md_cevir: !!ekMdCevirEl?.checked, skill, skill_kaynak: skillKaynak, mod: $("#gorevMod").value});
     $("#gorevMetin").value = ""; gorevEkler = []; ekleriCiz(); durum("Ekip çalışması başlatıldı ✓");
@@ -2177,8 +2177,10 @@ gorevKapasiteGuncelle();
 function hataAcikla(ham) {
   const temiz = String(ham || "").replace(/^(?:HATA|UYARI|✗)\s*:?\s*/i, "").trim();
   const kurallar = [
+    {t: /Panel durum isteği zaman aşımına uğradı/i, b: "Panel yanıtı gecikti", a: "Konsey durum bilgisi beklenen sürede gelmedi. Son alınan bilgiler ekranda kalıyor.", c: "Panel otomatik olarak yeniden deneyecek."},
     {t: /Failed to fetch|NetworkError|Load failed|sunucuya ulaşılamıyor|ECONNREFUSED/i, b: "Konsey bağlantısı kesildi", a: "Arka plandaki Konsey servisine şu an ulaşılamıyor.", c: "Uygulamayı kapatıp yeniden açın veya birkaç saniye bekleyip sayfayı yenileyin (F5)."},
     {t: /yetkisiz|\b401\b|\b403\b|token|csrf/i, b: "Oturum doğrulaması yenilendi", a: "Güvenlik anahtarı değiştiği için bu istek reddedildi.", c: "Sayfayı yenileyin (F5) ve işlemi tekrar deneyin."},
+    {t: /Panel durum isteği HTTP|Panel durum yanıtı geçersiz/i, b: "Panel durumu alınamadı", a: "Konsey servisi durum isteğine beklenen yanıtı veremedi.", c: "Panel otomatik olarak yeniden deneyecek."},
     {t: /önce takım\/klasör değişikliğini KAYDET|kaydedilmemiş/i, b: "Klasör veya ekip değişikliği kaydedilmedi", a: "Yaptığınız klasör veya ekip değişikliğini henüz kaydetmediniz.", c: "Sol menüdeki 'Çalışma Klasörü ve Ekip' bölümünde mavi 'Kaydet' düğmesine basın, ardından görevi yeniden başlatın."},
     {t: /çalışma klasörü|klasör.*yok|klasör.*bulunamadı|dizin.*yok/i, b: "Çalışma klasörü seçilmemiş", a: "Asistanın hangi dava veya belge klasöründe çalışacağı belli değil.", c: "Sol menüden 'Klasör Seç' düğmesine tıklayıp klasörünüzü seçin ve 'Kaydet' düğmesine basın."},
     {t: /aktif takımda açık üye yok|üye yok/i, b: "Aktif asistan seçili değil", a: "Ekip çalışması başlatmak için en az bir asistanın açık olması gerekir.", c: "Sol menüde 'Ekip ve Model Ayarları'nı açıp en az bir üyeyi işaretleyip 'Kaydet'e basın veya 'Tek Asistan' seçeneğini kullanın."},
@@ -2204,9 +2206,11 @@ function hataAcikla(ham) {
 function hataBandiKapat() { const b = $("#hataBandi"); if (b) b.hidden = true; }
 $("#hataKapat")?.addEventListener("click", hataBandiKapat);
 let durumHataBitis = 0;  // hata mesajı bu zamana (ms) kadar yoklama tarafından silinmez
-function durum(m, hata) {
+let durumHataKaynagi = "";
+function durum(m, hata, kaynak = "") {
   const d = $("#durum");
   if (hata) {
+    durumHataKaynagi = kaynak;
     const bilgi = hataAcikla(m);
     d.textContent = bilgi.baslik;
     d.style.color = "var(--r)";
@@ -2898,21 +2902,41 @@ function sonUygula() {
   if (typeof docSohbetSecenekleri === "function") docSohbetSecenekleri(tumKartlar);
   cekmeceGuncelle();
 }
+let durumAgHatasiSayisi = 0;
+async function panelDurumGetir() {
+  const kontrol = new AbortController();
+  const zamanKapat = setTimeout(() => kontrol.abort(), 8000);
+  try {
+    const r = await apiGet("/api/durum?saat=" + $("#saat").value, {signal: kontrol.signal});
+    if (!r.ok) throw new Error("Panel durum isteği HTTP " + r.status);
+    return await r.json();
+  } catch (e) {
+    if (kontrol.signal.aborted) throw new Error("Panel durum isteği zaman aşımına uğradı (8 saniye).");
+    if (e instanceof SyntaxError) throw new Error("Panel durum yanıtı geçersiz.");
+    throw e;
+  } finally { clearTimeout(zamanKapat); }
+}
 async function yenile() {
   if (yenileniyor) return;
   yenileniyor = true;
   try {
-    let sinyal, zamanKapat = null;
-    if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) sinyal = AbortSignal.timeout(8000);
-    else { const ac = new AbortController(); zamanKapat = setTimeout(() => ac.abort(), 8000); sinyal = ac.signal; }
-    let yeni;
     try {
-      const r = await apiGet("/api/durum?saat=" + $("#saat").value, {signal: sinyal});
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      yeni = await r.json();
-    } catch { return durum("sunucuya ulaşılamıyor — server.py çalışıyor mu?", true); }
-    finally { if (zamanKapat) clearTimeout(zamanKapat); }
-    son = yeni;
+      son = await panelDurumGetir();
+    } catch (e) {
+      if (e instanceof TypeError) {
+        if (++durumAgHatasiSayisi < 2) return;  // geçici kesintide sonraki yoklamayı bekle
+        return durum("sunucuya ulaşılamıyor — " + e.message, true, "yoklama");
+      }
+      durumAgHatasiSayisi = 0;
+      return durum(e.message, true, "yoklama");
+    }
+    durumAgHatasiSayisi = 0;
+    if (durumHataKaynagi === "yoklama") {
+      durumHataKaynagi = "";
+      durumHataBitis = 0;
+      $("#durum").style.color = "";
+      hataBandiKapat();
+    }
     try { sonUygula(); } catch (e) { console.error(e); durum("arayüz güncellenemedi: " + (e && e.message || e), true); }
   } finally { yenileniyor = false; }
 }
@@ -3259,7 +3283,7 @@ function sohbetSayfaCiz(sonaKaydir = false) {
   if (bosKlasor) {
     bosKlasor.textContent = takim?.klasor
       ? `Aktif klasör: ${takim.klasor} — Aşağıya talimatınızı yazın veya dosya ekleyin.`
-      : "Önce sol Çalışma Klasörü alanından bir klasör seçip kaydedin, ardından aşağıya talimatınızı yazın.";
+      : "Çalışma klasörü seçilmedi: iş boş bir çalışma alanında yapılır. Aşağıya talimatınızı yazın veya dosya ekleyin.";
   }
   if (!son) return;
 
@@ -3487,7 +3511,6 @@ async function shbGonder() {
   try {
     if (!u) {
       if (takimKirli) throw new Error("önce takım/klasör değişikliğini KAYDET");
-      if (!takim?.klasor) throw new Error("önce çalışma klasörü seç ve KAYDET");
       const hedef = $("#shbModSec").value === "takim" ? "takim" : "tek";
       const veri = hedef === "takim"
         ? {hedef: "takim", gorev: mesaj, ekler: shbEkler, md_cevir: !!ekMdCevirEl?.checked, skill: $("#gorevSkill")?.value || "", mod: $("#gorevMod")?.value || "is"}
