@@ -7,6 +7,7 @@
 <link rel="icon" type="image/png" href="/ikon.png">
 <link rel="stylesheet" href="/terminal/xterm.css">
 <meta name="theme-color" content="#000000">
+<script>try { if (localStorage.getItem("konseyTema") === "acik") { document.documentElement.dataset.tema = "acik"; document.querySelector('meta[name="theme-color"]').content = "#ffffff"; } } catch {}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --g:#00ff66; --g2:#00b347; --g3:#0a3d1f; --bg:#000; --w:#d6ffe4; --r:#ff4d4d; --y:#e6ff4d; --m:#a0287a; --m2:#4a0d3a; }
@@ -652,6 +653,17 @@
   [data-ikon="sag"] { --konsey-ikon:"\e8e2"; }
   [data-ikon="yasla"] { --konsey-ikon:"\e700"; }
   [data-ikon="madde"] { --konsey-ikon:"\e8fd"; }
+  #temaDugme { padding:4px 8px; border-radius:6px; flex:none; }
+  body.sadeUst #temaDugme { padding:2px 6px; }
+  /* ---- açık tema: koyu tasarım ters çevrilir; renkler ters çevrilince koyu yeşil/kırmızı kalsın diye önceden açıldı ---- */
+  @media screen {
+    html[data-tema="acik"] { filter:invert(1) hue-rotate(180deg); --g:#9dffbf; --g2:#7ee8a2; --r:#ff8a8a; }
+    html[data-tema="acik"] #rain { display:none; }
+    html[data-tema="acik"] * { text-shadow:none !important; }
+    /* fotoğraf ve zaten beyaz olan kağıt görünümleri ikinci kez çevrilip asıl hâline döner */
+    html[data-tema="acik"] :is(img, video, iframe, input[type=checkbox], input[type=radio], .belgeKart.kagit, .docKagit:not(.koyu), #docFarkPanel:not(.koyu) .docFarkSutun) { filter:invert(1) hue-rotate(180deg); --g:#00ff66; --g2:#00b347; --r:#ff4d4d; }
+    html[data-tema="acik"] :is(.belgeKart.kagit, .docKagit, .docFarkSutun) img { filter:none; }
+  }
 </style>
 </head>
 <body>
@@ -677,6 +689,7 @@
     <button id="kapaliGoster" hidden></button>
   </span>
   <button type="button" id="onayPanelAc" aria-controls="onayPanel" aria-expanded="false" data-ikon="onay">İzinler <span id="onaySayisi" aria-live="polite"></span></button>
+  <button type="button" id="temaDugme" data-tek-ikon aria-pressed="false"></button>
   <a href="/kurulum" id="kurulumLink" title="Sistem kontrolü, kurulum ve hesap girişleri" data-ikon="ayar" data-tek-ikon aria-label="Sistem kontrolü ve kurulum"></a>
   <span id="durum" role="status" aria-live="polite">Bağlanıyor…</span>
 </div>
@@ -1566,6 +1579,21 @@ const TOKEN = document.querySelector('meta[name=konsey-token]').content;
 const apiGet = (yol, opts) => fetch(yol, {...opts, headers: {"X-Konsey": TOKEN, ...(opts?.headers || {})}});
 const post = (yol, veri) => fetch(yol, {method:"POST", headers:{"Content-Type":"application/json","X-Konsey":TOKEN}, body:JSON.stringify(veri)})
   .then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.hata || "HTTP " + r.status); return j; });
+function temaUygula(acik) {
+  const kok = document.documentElement, d = $("#temaDugme");
+  if (acik) kok.dataset.tema = "acik"; else delete kok.dataset.tema;
+  $('meta[name="theme-color"]').content = acik ? "#ffffff" : "#000000";
+  d.dataset.ikon = acik ? "gece" : "gunduz";
+  d.title = acik ? "Koyu temaya geç" : "Açık temaya geç";
+  d.setAttribute("aria-label", d.title);
+  d.setAttribute("aria-pressed", String(acik));
+}
+temaUygula(document.documentElement.dataset.tema === "acik");
+$("#temaDugme").onclick = () => {
+  const acik = document.documentElement.dataset.tema !== "acik";
+  temaUygula(acik);
+  localStorage.setItem("konseyTema", acik ? "acik" : "koyu");
+};
 
 let takim = null, takimKirli = false, sonTakimJson = "", son = null, yenileniyor = false;
 let sonAktifSayisi = 0, docAiCalisiyor = false, docMatrixTimer = null, docSecimRange = null, docSecimMetin = "", docSonDegisim = null, docFarkMod = "yanyana";
