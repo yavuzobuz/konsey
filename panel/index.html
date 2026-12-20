@@ -1750,7 +1750,8 @@ async function dikte(hedef, dugme) {
     if (alan) delete alan.dataset.ikon;
     if (m) yaz(m, h); else if (!k.hata) { yaz("dikte durdu"); silZt = setTimeout(() => { if (alan) alan.textContent = ""; }, 4000); }
   };
-  const SESSIZ_LIMIT = 3; // ardışık sonuçsuz döngü sayısı; sonra durur (sonsuz yeniden başlatma koruması)
+  // ardışık sonuçsuz döngü sayısı; sonra durur (sonsuz yeniden başlatma koruması). Sesli sohbette cevap beklenirken uzun sessizlik olağan: daha uzun dinler
+  const SESSIZ_LIMIT = sesliAcik() ? 40 : 3;
   const yeni = () => {
     const rec = new SR(); k.rec = rec;
     rec.lang = "tr-TR"; rec.continuous = true; rec.interimResults = true;
@@ -1777,7 +1778,7 @@ async function dikte(hedef, dugme) {
       clearTimeout(zt);
       if (k.dur || k.hata) return bitir();
       k.sessiz = k.sonuc ? 0 : k.sessiz + 1; k.sonuc = false;
-      if (k.sessiz >= SESSIZ_LIMIT) return bitir("uzun sessizlik: dikte durdu, tekrar başlatmak için düğmeye bas", true);
+      if (k.sessiz >= SESSIZ_LIMIT) return bitir("uzun sessizlik: dinleme durdu, tekrar başlatmak için mikrofon düğmesine bas");  // hata değil: mikrofon uyarısı çıkmasın
       k.bekle = true; // Chrome/Edge sessizlikte kendiliğinden bitirir: kullanıcı durdurana kadar yeniden başlat
       k.yt = setTimeout(() => {
         k.bekle = false; if (k.dur || k.bitti) return;
@@ -1802,7 +1803,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) dikte
 const SES_SINIR = 420;  // okunacak en uzun metin (karakter); fazlası cümle sınırında kesilir, "Devamı ekranda." denir
 const shbSonCevap = new Map();  // tur id -> sohbet ekranında gösterilen son cevap metni (shbYanitHtml doldurur)
 const sesGozlem = new Map();    // kayıt id -> {aktif, base, cevap, onay}: yalnız sesli sohbet açıkken görülen bitişler okunur
-let sesSecili = null, sesUyarildi = false;
+let sesSecili = null, sesUyarildi = false, sesBekledi = false;
 const sesliAcik = () => localStorage.getItem("konseySesliSohbet") === "1";
 function sesSec() {
   const tr = (window.speechSynthesis?.getVoices() || []).filter(v => /^tr/i.test(v.lang));
@@ -1862,10 +1863,17 @@ function yankiMi(s) {
 function sesSoyle(metin, kes = false) {
   const ss = window.speechSynthesis;
   if (!ss || !metin) return;
+  if (!ss.getVoices().length && !sesBekledi) {  // Edge sesleri sayfa açıldıktan sonra yükler: ilk okumada liste boşsa bir kez bekle
+    sesBekledi = true;
+    let oldu = false;
+    const devam = () => { if (!oldu) { oldu = true; sesSoyle(metin, kes); } };
+    ss.addEventListener("voiceschanged", devam, {once: true}); setTimeout(devam, 1500);
+    return;
+  }
   if (kes) { ss.cancel(); sesOkunan = ""; }
   sesOkunan = (sesOkunan + " " + metin).slice(-4000);
   if (!sesSecili) sesSec();
-  if (!sesSecili && !sesUyarildi) { sesUyarildi = true; durum("Türkçe ses bulunamadı: Edge'i kullanın ya da Windows'a Türkçe konuşma paketi ekleyin", true); }
+  if (!sesSecili && !sesUyarildi && ss.getVoices().length) { sesUyarildi = true; durum("Türkçe seslendirme sesi yok: okuma varsayılan sesle yapılıyor", true); }
   const s = new SpeechSynthesisUtterance(metin);
   s.lang = sesSecili?.lang || "tr-TR"; if (sesSecili) s.voice = sesSecili;
   s.rate = 1.05;
@@ -2332,6 +2340,7 @@ function hataAcikla(ham) {
     {t: /konuşma kimliği|paralel koşu|otomatik izin/i, b: "Otomatik izin güvenlik nedeniyle uygulanamadı", a: "Aynı anda birden fazla işlem çalıştığı için bu işin izni otomatik eşleştirilemedi.", c: "Diğer işlemin bitmesini bekleyip görevi yeniden başlatın veya başka bir asistanla devam edin."},
     {t: /durdurulamadı|çalışmıyor|aktif değil|oturum.*bulunamadı/i, b: "İşlem zaten tamamlanmış veya durmuş", a: "Durdurmak istediğiniz görev artık arka planda çalışmıyor.", c: "Ekran birkaç saniye içinde otomatik güncellenir; gerekirse sayfayı yenileyin."},
     {t: /okunamadı|bozuk|şifreli|dönüştür/i, b: "Belge okunamadı", a: "Seçilen dosya şifreli, bozuk veya okunamayan biçimde olabilir.", c: "Dosyayı Word (.docx) veya PDF olarak yeniden kaydedip tekrar ekleyin."},
+    {t: /seslendirme sesi/i, b: "Türkçe okuma sesi yok", a: "Tarayıcıda Türkçe seslendirme sesi bulunmadığı için cevaplar varsayılan sesle okunuyor.", c: "Paneli Edge'de açın ya da Windows Ayarlar → Saat ve dil → Konuşma bölümünden Türkçe ses ekleyin."},
     {t: /mikrofon|not-allowed|dikte|konuşma/i, b: "Mikrofon erişimi gerekiyor", a: "Sesle yazdırma için tarayıcı mikrofon izni kapalı veya mikrofon bulunamıyor.", c: "Pencere adres çubuğundaki mikrofon simgesinden izin verin ve Windows Ses Ayarlarını kontrol edin."},
     {t: /dosya veya klasör bulunamadı|bulunamadı/i, b: "Seçilen dosya veya klasör bulunamadı", a: "Belirtilen yolda geçerli bir dosya veya klasör yok.", c: "'Dosya' veya 'Klasör' düğmesini kullanarak bilgisayardan doğrudan seçim yapın."},
     {t: /görev.*boş|metni boş|mesaj/i, b: "Görev veya mesaj metni boş", a: "Asistana gönderilecek bir talimat yazılmadı.", c: "Yapılmasını istediğiniz işi yazıp tekrar gönderin."},
