@@ -79,7 +79,7 @@ def _komut(sid, model, efor, ad, resume):
 def _oldur(p):
     try:
         if os.name == "nt":  # /T: claude'un başlattığı MCP alt süreçleri de kapansın
-            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
         else:
             p.kill()
     except OSError:

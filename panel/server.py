@@ -5,6 +5,8 @@ import base64, glob, hashlib, hmac, imaplib, json, os, re, secrets, shutil, smtp
 from datetime import datetime
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
+# Panel kendini yeniden başlatınca konsolsuz (DETACHED) çalışır; bayraksız her alt süreç ayrı komut penceresi açar.
+PENCERESIZ = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 import terminal_oturum
 import belge_md
 import composio_hesap
@@ -1316,7 +1318,7 @@ def klasor_sec(baslangic):
     """Bu bilgisayarda yerel klasör seçme penceresi açar; seçilen yolu (iptalde '') döner."""
     kod = ("import sys,tkinter as t,tkinter.filedialog as f;r=t.Tk();r.withdraw();r.attributes('-topmost',1);"
            "print(f.askdirectory(initialdir=sys.argv[1] or None,title='Konsey çalışma klasörü'))")
-    out = subprocess.run([sys.executable, "-c", kod, baslangic if os.path.isdir(baslangic) else ""],
+    out = subprocess.run([sys.executable, "-c", kod, baslangic if os.path.isdir(baslangic) else ""], creationflags=PENCERESIZ,
                          capture_output=True, timeout=600, env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout.decode("utf-8", "replace").strip()
     return str(Path(out)) if out else ""
 
@@ -1332,7 +1334,7 @@ def dosya_sec(baslangic):
     kod = ("import json,sys,tkinter as t,tkinter.filedialog as f;r=t.Tk();r.withdraw();r.attributes('-topmost',1);"
            "sec=f.askopenfilenames(initialdir=sys.argv[1] or None,title='Konseye dosya ekle');"
            "print(json.dumps(list(sec) if sec else [],ensure_ascii=False))")
-    out = subprocess.run([sys.executable, "-c", kod, baslangic if os.path.isdir(baslangic) else ""],
+    out = subprocess.run([sys.executable, "-c", kod, baslangic if os.path.isdir(baslangic) else ""], creationflags=PENCERESIZ,
                          capture_output=True, timeout=600, env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout.decode("utf-8", "replace").strip()
     try:
         yollar = json.loads(out or "[]")
@@ -1435,7 +1437,7 @@ def _cli_meta_durdur(run_id, meta):
 
 def _taskkill_denetle(pid, p=None):
     try:
-        sonuc = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=10)
+        sonuc = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=10, creationflags=PENCERESIZ)
     except subprocess.TimeoutExpired as e:
         raise AssertionError(f"Süreç {pid} kapatma isteği zaman aşımına uğradı.") from e
     if p is not None:
@@ -1613,7 +1615,7 @@ def _cli_surum(ad):
     if not yol:
         return None, ""
     try:
-        o = subprocess.run([yol, "--version"], capture_output=True, timeout=20, stdin=subprocess.DEVNULL)
+        o = subprocess.run([yol, "--version"], capture_output=True, timeout=20, stdin=subprocess.DEVNULL, creationflags=PENCERESIZ)
         return yol, (o.stdout or o.stderr).decode("utf-8", "replace").strip().splitlines()[0][:80] if (o.stdout or o.stderr).strip() else ""
     except (OSError, subprocess.TimeoutExpired):
         return yol, ""
@@ -3081,7 +3083,7 @@ def _agy_mcpler(yenile=False):
     sonuc, tamam = [], False
     try:
         exe = cli_bul("agy") or "agy"
-        r = subprocess.run([exe, "mcp", "list"], capture_output=True, timeout=AGY_SURE)
+        r = subprocess.run([exe, "mcp", "list"], capture_output=True, timeout=AGY_SURE, stdin=subprocess.DEVNULL, creationflags=PENCERESIZ)
         tamam = r.returncode == 0
         out = r.stdout.decode("utf-8", "replace")
         for s in out.splitlines():
@@ -3295,7 +3297,7 @@ def _codex_http_baslik_yaz(ad, headers):
 
 def _komut_calistir(cmd, sure=30, cwd=None):
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=sure, **({"cwd": cwd} if cwd else {}))
+        r = subprocess.run(cmd, capture_output=True, timeout=sure, creationflags=PENCERESIZ, **({"cwd": cwd} if cwd else {}))
     except subprocess.TimeoutExpired:  # yarım kalan işlem "başarılı" gibi görünmesin, nedeni karta yazılsın
         return False, f"{Path(str(cmd[0])).stem} {sure} sn içinde yanıt vermedi; işlem yarım kalmış olabilir, ↻ ile durumu kontrol et"
     except OSError as e:
