@@ -608,6 +608,11 @@
   .shbPillSel { font-size:12px; padding:3px 8px; max-width:210px; }
   #shbGonder { padding:4px 14px; font-weight:700; background:var(--g); color:#000; border-color:var(--g); }
   #shbGonder:hover { background:#000; color:var(--g); }
+  .shbSiraListe { display:flex; flex-direction:column; gap:4px; margin-bottom:6px; }
+  .shbSiraOge { display:flex; gap:8px; align-items:center; font-size:12px; border:1px dashed var(--g3); border-radius:6px; padding:3px 4px 3px 8px; color:var(--m); }
+  .shbSiraOge b { color:var(--g); flex:none; }
+  .shbSiraOge span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .shbSiraOge button { padding:0 7px; flex:none; }
 
   /* Eylem simgeleri */
   [data-ikon]::before {
@@ -899,6 +904,7 @@
           </div>
           <div class="shbBesteciSar">
             <div class="shbBesteci">
+              <div id="shbSiraListe" class="shbSiraListe" hidden></div>
               <div id="shbEkListe" class="ekCipListe" hidden></div>
               <textarea id="shbMetin" rows="2" placeholder="Mesajınızı veya yeni görevinizi yazın… (Enter gönderir, Shift+Enter yeni satır; Ctrl+V ile ekran görüntüsü ekleyebilirsiniz)" aria-label="Sohbet mesajı"></textarea>
               <div class="shbBesteciAlt">
@@ -3051,6 +3057,7 @@ function sonUygula() {
   if (gorunum === "sohbet") sohbetSayfaCiz();
   if (typeof docSohbetSecenekleri === "function") docSohbetSecenekleri(tumKartlar);
   cekmeceGuncelle();
+  shbSiraIsle();
 }
 let durumAgHatasiSayisi = 0;
 async function panelDurumGetir() {
@@ -3488,6 +3495,8 @@ function sohbetSayfaCiz(sonaKaydir = false) {
   if (shbAktifId && !u) {
     shbAktifId = null; localStorage.removeItem("konseyShbAktifId"); shbSonSyncId = "__yok__";
   }
+  shbSiraCiz();
+  $("#shbGonder").textContent = u && aktifMi(u) ? "Sıraya al" : "Gönder";
 
   $("#shbUst").hidden = !u;
   $("#shbBosDurum").hidden = !!u;
@@ -3554,7 +3563,7 @@ function sohbetSayfaCiz(sonaKaydir = false) {
 
   const panelOturum = u.id.startsWith("s:");
   $("#shbIpucu").textContent = panelOturum
-    ? (aktifMi(u) ? "Asistan çalışıyor; mesaj göndermek için işlemin bitmesini bekleyin veya Durdur'a basın." : "Aynı sohbete devam edebilirsiniz. Farklı model seçerseniz seçili modelle devam edilir.")
+    ? (aktifMi(u) ? "Asistan çalışıyor; yazdığınız mesaj sıraya alınır ve iş bitince kendiliğinden gönderilir." : "Aynı sohbete devam edebilirsiniz. Farklı model seçerseniz seçili modelle devam edilir.")
     : "Mesaj yazdığınızda aynı sohbet bağlamıyla devam edilir. Farklı bir model seçerek de devam edebilirsiniz.";
   const kilitli = shbGonderiyor || !!(panelOturum && !u.durdurulabilir);
   $("#shbGonder").disabled = kilitli;
@@ -3676,23 +3685,68 @@ $("#shbMesajlar")?.addEventListener("click", async e => {
   sesSoyle(cevapGiris(t) + m, true);
 });
 
-async function shbGonder() {
+// Sıra: iş sürerken yazılan mesajlar sohbet başına bekler, iş bitince sırayla gönderilir (sayfa yenilense de kalır).
+let shbSira = (() => { try { const v = JSON.parse(localStorage.getItem("konseySohbetSira") || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
+function shbSiraKaydet() {
+  for (const k of Object.keys(shbSira)) if (!Array.isArray(shbSira[k]) || !shbSira[k].length) delete shbSira[k];
+  localStorage.setItem("konseySohbetSira", JSON.stringify(shbSira));
+}
+function shbSiraCiz() {
+  const el = $("#shbSiraListe");
+  if (!el) return;
+  const liste = (shbAktifId && shbSira[shbAktifId]) || [];
+  const imza = JSON.stringify(liste);
+  el.hidden = !liste.length;
+  if (el.dataset.imza === imza) return;
+  el.dataset.imza = imza;
+  el.innerHTML = liste.map((o, i) => `<div class="shbSiraOge"><b>Sırada ${i + 1}</b><span title="${esc(o.mesaj)}">${esc(o.mesaj || `(${(o.ekler || []).length} ek)`)}</span><button type="button" data-shb-sira-sil="${i}" title="Sıradan çıkar" aria-label="Sıradan çıkar">×</button></div>`).join("");
+}
+$("#shbSiraListe")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-shb-sira-sil]");
+  if (!b || !shbSira[shbAktifId]) return;
+  shbSira[shbAktifId].splice(Number(b.dataset.shbSiraSil), 1);
+  shbSiraKaydet(); shbSiraCiz();
+});
+let shbSiraSonGonderim = 0;
+function shbSiraIsle() {  // her yoklamadan sonra: açık sohbetin işi bittiyse sıradakini gönder
+  const liste = shbAktifId && shbSira[shbAktifId];
+  if (!liste?.length || shbGonderiyor || !son) return;
+  if (Date.now() - shbSiraSonGonderim < 10000) return;  // yeni tur "çalışıyor" görünmeden ikinci mesaj gitmesin
+  const tum = [...son.uyeler, ...(son.oturumlar || [])];
+  const u = tum.find(x => x.id === shbAktifId);
+  if (!u) return;
+  const ilgili = shbIlgiliKayitlar([u], new Map(tum.map(x => [x.id, x])));
+  if ([u, ...ilgili].some(x => aktifMi(x) || izinBekliyorMu(x))) return;  // onay/izin bekleyen işte sıra durur
+  const oge = liste.shift();
+  shbSiraKaydet(); shbSiraCiz();
+  shbSiraSonGonderim = Date.now();
+  shbGonder(oge);
+}
+
+async function shbGonder(sirali) {
   if (shbGonderiyor) return;
-  if (!sesliAcik()) dikteDurdur();  // sesli sohbette mikrofon açık kalır: cevap okunurken sıradaki mesaj dikte edilebilir
-  const mesaj = $("#shbMetin").value.trim();
-  if (!mesaj && !shbEkler.length) return durum("Lütfen mesajınızı yazın veya dosya ekleyin.", true);
+  if (!sirali && !sesliAcik()) dikteDurdur();  // sesli sohbette mikrofon açık kalır: cevap okunurken sıradaki mesaj dikte edilebilir
+  const mesaj = sirali ? String(sirali.mesaj || "") : $("#shbMetin").value.trim();
+  const ekler = sirali ? (sirali.ekler || []) : shbEkler, mdCevir = sirali ? !!sirali.md : !!ekMdCevirEl?.checked;
+  if (!mesaj && !ekler.length) return durum("Lütfen mesajınızı yazın veya dosya ekleyin.", true);
   const u = shbAktifId && son ? [...son.uyeler, ...(son.oturumlar || [])].find(x => x.id === shbAktifId) : null;
+  if (!sirali && u && aktifMi(u)) {  // iş sürüyor: sunucu yeni mesajı reddeder ya da işi keser; sıraya al
+    (shbSira[u.id] ||= []).push({mesaj, ekler, md: mdCevir});
+    shbSiraKaydet();
+    $("#shbMetin").value = ""; shbEkler = []; ekleriCiz("shb"); shbSiraCiz();
+    return durum(`Sıraya alındı (${shbSira[u.id].length}): iş bitince gönderilecek.`);
+  }
   shbGonderiyor = true; $("#shbGonder").disabled = true;
   try {
     if (!u) {
       if (takimKirli) throw new Error("önce takım/klasör değişikliğini KAYDET");
       const hedef = $("#shbModSec").value === "takim" ? "takim" : "tek";
       const veri = hedef === "takim"
-        ? {hedef: "takim", gorev: mesaj, ekler: shbEkler, md_cevir: !!ekMdCevirEl?.checked, skill: $("#gorevSkill")?.value || "", mod: $("#gorevMod")?.value || "is"}
-        : {hedef: "tek", gorev: mesaj, ekler: shbEkler, md_cevir: !!ekMdCevirEl?.checked, skill: $("#gorevSkill")?.value || "", arac: $("#shbArac").value, model: $("#shbModel").value.trim(), efor: $("#shbEfor").hidden ? "" : $("#shbEfor").value, salt_oku: false, canli: ["codex", "claude"].includes($("#shbArac").value)};
+        ? {hedef: "takim", gorev: mesaj, ekler, md_cevir: mdCevir, skill: $("#gorevSkill")?.value || "", mod: $("#gorevMod")?.value || "is"}
+        : {hedef: "tek", gorev: mesaj, ekler, md_cevir: mdCevir, skill: $("#gorevSkill")?.value || "", arac: $("#shbArac").value, model: $("#shbModel").value.trim(), efor: $("#shbEfor").hidden ? "" : $("#shbEfor").value, salt_oku: false, canli: ["codex", "claude"].includes($("#shbArac").value)};
       if (hedef === "tek" && !veri.model) throw new Error("geçersiz model");
       const r = await post("/api/baslat", veri);
-      $("#shbMetin").value = ""; shbEkler = []; ekleriCiz("shb");
+      if (!sirali) { $("#shbMetin").value = ""; shbEkler = []; ekleriCiz("shb"); }
       durum("Görev başlatıldı ✓");
       const yeniId = r.id || ("s:" + r.oturum);
       sesAlindi(hedef, yeniId);
@@ -3700,17 +3754,21 @@ async function shbGonder() {
       sohbetAc(yeniId);
     } else {
       const yeniArac = $("#shbArac").value, yeniModel = $("#shbModel").value.trim();
-      const modelDegisti = shbModelKullaniciDegistirdi && yeniModel && (yeniArac !== u.arac || yeniModel !== u.model);
+      const modelDegisti = !sirali && shbModelKullaniciDegistirdi && yeniModel && (yeniArac !== u.arac || yeniModel !== u.model);
       let r;
       if (modelDegisti) {
-        r = await post("/api/devam", {id: u.id, arac: yeniArac, model: yeniModel, efor: $("#shbEfor").hidden ? "" : $("#shbEfor").value, ek_not: mesaj, ekler: shbEkler, md_cevir: !!ekMdCevirEl?.checked});
+        r = await post("/api/devam", {id: u.id, arac: yeniArac, model: yeniModel, efor: $("#shbEfor").hidden ? "" : $("#shbEfor").value, ek_not: mesaj, ekler, md_cevir: mdCevir});
       } else {
-        r = await post("/api/mesaj", {id: u.id, mesaj, ekler: shbEkler, md_cevir: !!ekMdCevirEl?.checked});
+        r = await post("/api/mesaj", {id: u.id, mesaj, ekler, md_cevir: mdCevir});
       }
-      $("#shbMetin").value = ""; shbEkler = []; ekleriCiz("shb");
+      if (!sirali) { $("#shbMetin").value = ""; shbEkler = []; ekleriCiz("shb"); }
       durum("Mesaj gönderildi ✓");
       sesAlindi("devam", r.id || u.id);
       shbAktifId = r.id || u.id;
+      if (shbAktifId !== u.id && shbSira[u.id]) {  // yeni tur yeni kart açtıysa sıra onunla gider
+        shbSira[shbAktifId] = [...(shbSira[shbAktifId] || []), ...shbSira[u.id]];
+        delete shbSira[u.id]; shbSiraKaydet();
+      }
       localStorage.setItem("konseyShbAktifId", shbAktifId);
       shbSonSyncId = "__yok__";
       shbModelKullaniciDegistirdi = false;
@@ -3719,12 +3777,16 @@ async function shbGonder() {
     }
   } catch (e) {
     durum("HATA: " + e.message, true);
+    if (sirali) {  // sıradaki gönderilemedi: kaybolmasın, yazı kutusuna geri koy
+      $("#shbMetin").value = [mesaj, $("#shbMetin").value.trim()].filter(Boolean).join("\n\n");
+      shbEkler = [...ekler, ...shbEkler]; ekleriCiz("shb");
+    }
   } finally {
     shbGonderiyor = false;
     $("#shbGonder").disabled = false;
   }
 }
-$("#shbGonder")?.addEventListener("click", shbGonder);
+$("#shbGonder")?.addEventListener("click", () => shbGonder());
 $("#shbMetin")?.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); shbGonder(); }
 });
