@@ -3379,6 +3379,30 @@ $("#shbModel")?.addEventListener("change", () => {
 });
 $("#shbModSec")?.addEventListener("change", () => sohbetSayfaCiz());
 
+// Codex/Agy günlüğünde cevap ayrı işaretlenmez ve eski satırlar pencereden düşer: geçmiş mesajlar kartın kayıtlı turlarından
+// (soru + cevap) kurulur, günlükten yalnız işlem adımları eklenir.
+function shbKayitliTurlar(tur, segler, simdi) {
+  const kayitli = (Array.isArray(tur.turlar) ? tur.turlar : []).filter(t => t && typeof t === "object");
+  if (!kayitli.length) return segler;
+  const duz = m => String(m || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const ayni = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
+  const sonuc = kayitli.map(t => ({kMetin: shbKullaniciMetni(t.kullanici), zaman: t.ts ? zamanKisa(t.ts, simdi).ana : "", gorseller: [], olaylar: [], yanit: t.yanit || ""}));
+  let j = sonuc.length - 1, bekleyen = [];
+  for (let i = segler.length - 1; i >= 0; i--) {  // sondan eşle: aynı söz ("selam") iki kez geçebilir
+    let k = j;
+    while (k >= 0 && !ayni(duz(sonuc[k].kMetin), duz(segler[i].kMetin))) k--;
+    if (k < 0) {  // tur açmayan ara mesaj ya da başı kesilmiş parça: önceki turun adımlarına girer
+      bekleyen = [...(i ? [{tur: "log", metin: "kullanıcı: " + segler[i].kMetin}] : []), ...segler[i].olaylar, ...bekleyen];
+      continue;
+    }
+    sonuc[k].olaylar = [...segler[i].olaylar, ...bekleyen];
+    sonuc[k].gorseller = segler[i].gorseller;
+    bekleyen = []; j = k - 1;
+  }
+  if (bekleyen.length) { const h = sonuc[Math.max(j, 0)]; h.olaylar = [...bekleyen, ...h.olaylar]; }
+  return sonuc;
+}
+
 function shbYanitHtml(tur) {
   const simdi = son?.simdi || Date.now() / 1000;
   const gecen = sure((aktifMi(tur) ? simdi : (tur.bitis || tur.guncel || tur.basla)) - tur.basla);
@@ -3399,6 +3423,7 @@ function shbYanitHtml(tur) {
     segler[segler.length - 1].olaylar.push(o);
   }
 
+  const gosterilen = shbKayitliTurlar(tur, segler, simdi);
   const tum = [...(son?.uyeler || []), ...(son?.oturumlar || [])];
   const altlar = (tur.alt || []).map(id => tum.find(x => x.id === id)).filter(Boolean);
   const altCalisan = altlar.filter(aktifMi).length;
@@ -3408,8 +3433,8 @@ function shbYanitHtml(tur) {
     ? `<div class="shbAltIsSatir"><span>Alt görevler:</span>${altlar.map(a => `<button type="button" data-shb-ac="${esc(a.id)}">${esc(a.uye)} · ${esc(durumEtiket(a.durum))}</button>`).join("")}</div>`
     : "";
 
-  return segler.map((seg, si) => {
-    const sonSeg = si === segler.length - 1;
+  return gosterilen.map((seg, si) => {
+    const sonSeg = si === gosterilen.length - 1;
     const ekGorsel = seg.gorseller.length
       ? `<div class="sohbetGorselGaleri" style="justify-content:flex-end">${seg.gorseller.map(g => gorselKartHtml(g.url, g.ad || "Ek görsel")).join("")}</div>`
       : "";
@@ -3441,8 +3466,8 @@ function shbYanitHtml(tur) {
     // Beyaz cevap alanında yalnız düz metin cevap: komut/araç/onay günlükleri ("PowerShell: …", "onay istendi…") adımlar grubunda kalır.
     // Cevap yoksa (çalışıyor ya da yalnız günlük var) burası boş kalır; yükleniyor göstergesi çıkar.
     const hamCikti = sonSeg
-      ? (tur.cikti && (!aktifMi(tur) || segler.length === 1) ? tur.cikti : segCevapMetni)
-      : segCevapMetni;
+      ? (tur.cikti && (!aktifMi(tur) || gosterilen.length === 1) ? tur.cikti : segCevapMetni || seg.yanit || "")
+      : seg.yanit || segCevapMetni;
     if (sonSeg) shbSonCevap.set(tur.id, hamCikti || "");
 
     let icerikHtml = "";
@@ -3590,7 +3615,7 @@ function sohbetSayfaCiz(sonaKaydir = false) {
   if (!turlar.length) turlar.push(u);
   turlar.sort((a, b) => (a.basla || 0) - (b.basla || 0));
 
-  const mImza = turlar.map(t => `${t.id}:${t.durum}:${(t.gorev || "").length}:${(t.olaylar || []).length}:${(t.olaylar?.at(-1)?.metin || "").slice(-40)}:${(t.cikti || "").length}`).join("||");
+  const mImza = turlar.map(t => `${t.id}:${t.durum}:${(t.gorev || "").length}:${(t.olaylar || []).length}:${(t.olaylar?.at(-1)?.metin || "").slice(-40)}:${(t.cikti || "").length}:${(t.turlar || []).length}:${(t.turlar?.at(-1)?.yanit || "").length}`).join("||");
   if (!mesajKutu.querySelector('.belgeGovde[contenteditable="true"]') && mesajKutu.dataset.imza !== mImza) {
     const akis = $("#shbAkis");
     const enAltta = sonaKaydir || !mesajKutu.dataset.imza || (akis.scrollHeight - akis.scrollTop - akis.clientHeight <= 40);
