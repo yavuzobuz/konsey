@@ -282,10 +282,13 @@ def _olay(K, m):
         with _kilit:
             if not K["tur_acik"]:
                 return
-            K["bekleyen"].clear(); K["liste"] = []
-            K["tur_acik"] = False; K["son_islem"] = time.time()
+            K["son_islem"] = time.time()
             hata = bool(m.get("is_error")) or str(m.get("subtype", "")).startswith("error")
-            K["durum"] = "hata" if hata else "bitti"
+            # ana tur biterken yanıtsız istek arka plandaki alt ajanındır: silinirse panelde izin alanı kaybolur, ajan sonsuza dek bekler
+            izin_suruyor = bool(K["bekleyen"]) and not hata
+            if not izin_suruyor:
+                K["bekleyen"].clear(); K["liste"] = []; K["tur_acik"] = False
+            K["durum"] = "hata" if hata else "bekliyor" if izin_suruyor else "bitti"
             if hata:
                 _gunluk(K["sid"], "tur hata ile bitti: " + kisalt(str(m.get("subtype") or m.get("result") or ""), 300))
             try:
@@ -302,9 +305,12 @@ def _olay(K, m):
                         if isinstance(turlar, list) and turlar and isinstance(turlar[-1], dict):
                             turlar[-1]["yanit"] = yanit
                             alanlar["turlar"] = turlar
-                _kaydet(K, bitis=time.time(), son_yanit=yanit, **alanlar)
+                if not izin_suruyor:
+                    alanlar["bitis"] = time.time()
+                _kaydet(K, son_yanit=yanit, **alanlar)
             finally:
-                K["tur_bitti"].set()
+                if not izin_suruyor:
+                    K["tur_bitti"].set()
 
 
 def _oku(K):

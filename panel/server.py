@@ -6105,6 +6105,14 @@ def test():
                     claude_canli._olay(K, {"type": "result"})
                     assert K["tur_bitti"].is_set()
 
+                # arka plandaki alt ajanın izin isteği ana turun sonucuyla silinmemeli
+                K = {"sid": "test", "p": SimpleNamespace(pid=1), "init": threading.Event(), "tur_bitti": threading.Event(),
+                     "tur_acik": True, "bekleyen": {"a": {"rid": "r"}}, "liste": [{"anahtar": "a"}]}
+                claude_canli._olay(K, {"type": "result"})
+                assert K["bekleyen"] and K["liste"] and K["tur_acik"] and K["durum"] == "bekliyor" and not K["tur_bitti"].is_set()
+                claude_canli._olay(K, {"type": "result", "is_error": True})
+                assert not K["bekleyen"] and K["durum"] == "hata" and K["tur_bitti"].is_set()
+
                 for icerik in (None, "", "{}", "[]"):
                     if icerik is not None:
                         dosya.write_text(icerik, encoding="utf-8")
