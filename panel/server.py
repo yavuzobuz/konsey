@@ -1234,22 +1234,28 @@ def _agy_modelleri_cek(timeout=120):
 
 
 def _claude_modelleri(klasor=None):
-    """Takma adların güncel sürüm adı Claude Code'un kendi model kataloğundan (en son çekilen) okunur; katalog yoksa sürümsüz adlar."""
-    en_yeni, adlar = 0, {}
+    """Claude Code'un kendi model kataloğundaki (en son çekilen) BÜTÜN modeller: önce dört takma ad (güncel sürüm adıyla),
+    sonra diğer sürümler tam kimlikle ("tam": takım üyesine verilemez, Agent aracı yalnız takma ad alır). Katalog yoksa sürümsüz adlar."""
+    en_yeni, adlar, digerleri = 0, {}, []
     for yol in Path(klasor or CLAUDE_KATALOG).glob("*.json"):
         try:
             d = json.loads(yol.read_text(encoding="utf-8"))
             liste = d["catalog"]["config"]["models"]
-            bulunan = {}
+            bulunan, kalan = {}, []
             for m in liste:
-                aile = re.match(r"claude-([a-z]+)-", str(m.get("id") or ""))
-                if aile and m.get("section") == "main" and m.get("name"):
-                    bulunan.setdefault(aile.group(1), str(m["name"]))
+                mid, ad = str(m.get("id") or ""), str(m.get("name") or "")
+                aile = re.match(r"claude-([a-z]+)-", mid)
+                if not (aile and ad and MODEL_ID.match(mid)):
+                    continue
+                if m.get("section") == "main" and aile.group(1) not in bulunan:
+                    bulunan[aile.group(1)] = ad
+                else:
+                    kalan.append({"id": mid, "ad": ad + (" (eski)" if m.get("section") == "deprecated" else ""), "tam": True})
             if bulunan and d.get("fetchedAt", 0) > en_yeni:
-                en_yeni, adlar = d["fetchedAt"], bulunan
+                en_yeni, adlar, digerleri = d["fetchedAt"], bulunan, kalan
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
-    return [{**m, "ad": adlar.get(m["id"], m["ad"])} for m in CLAUDE_MODELLER]
+    return [{**m, "ad": adlar.get(m["id"], m["ad"])} for m in CLAUDE_MODELLER] + digerleri
 
 
 def _codex_yerel_modelleri_oku():

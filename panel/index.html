@@ -1724,7 +1724,8 @@ const modelBul = u => (modelListe[u.arac] || []).find(m => m.id === u.model);
 function modelSecenek(u) {
   const liste = modelListe[u.arac] || [];
   const ekstra = modelBul(u) ? "" : `<option value="${esc(u.model)}" selected>${esc(u.model)} (listede yok)</option>`;
-  return ekstra + liste.map(m => `<option value="${esc(m.id)}" ${m.id === u.model ? "selected" : ""}>${esc(m.ad)}</option>`).join("");
+  // tam kimlikli eski Claude sürümleri takım üyesine sunulmaz (Agent aracı yalnız takma ad alır); Tek Asistan'da hepsi seçilir
+  return ekstra + liste.filter(m => !m.tam || m.id === u.model).map(m => `<option value="${esc(m.id)}" ${m.id === u.model ? "selected" : ""}>${esc(m.ad)}</option>`).join("");
 }
 let agyModelBekleTimer = null, agyModelDeneme = 0;
 // açık kalan sayfa da yeni modelleri görsün: odaklanınca ve 10 dakikada bir sessizce bakılır, liste değiştiyse seçiciler yenilenir
