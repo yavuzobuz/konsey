@@ -100,6 +100,10 @@
   .mcpSonuc[data-tur="hata"] { border-left-color:var(--r); color:var(--r); }
   .mcpSonuc .saat { opacity:.6; margin-left:6px; }
   .mcpSonuc .ok { color:var(--g); } .mcpSonuc .yok { color:var(--r); }
+  /* ince, yeşil kaydırma çubukları. Açık temada sayfanın kendi çubuğu ters çevirme süzgecinin dışındadır: rengi ayrıca verilir */
+  * { scrollbar-width:thin; }
+  html, body { scrollbar-color:#14562d transparent; }
+  html[data-tema="acik"] { scrollbar-color:#9fcfae #f4fbf6; }
   .nokta { width:8px; height:8px; border-radius:50%; background:var(--g2); flex:none; }
   .calisiyor .nokta { background:var(--g); animation:yanip .8s steps(1) infinite; box-shadow:0 0 6px var(--g); }
   .hata .nokta, .durduruldu .nokta { background:var(--r); }
