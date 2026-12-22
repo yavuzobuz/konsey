@@ -980,12 +980,12 @@
       </section>
     </div>
     <div id="mcpSayfa" hidden aria-label="Bağlantılar">
-      <p class="sayfaGiris">Asistanların kullanacağı hesapları buradan bağlarsınız: Gmail/Outlook ve takvim, kurumsal e-posta, Telegram ve Beyin kasası. Bağlı olmayan bir servisin kartındaki «Bağla» düğmesiyle başlayın. Geliştirici araçları (MCP) sayfanın en altındadır.</p>
+      <p class="sayfaGiris">Asistanların kullanacağı hesapları buradan bağlarsınız: Gmail/Outlook ve takvim, kurumsal e-posta ve Telegram. Beyin kasasının durumu da burada görünür; kasa notları Metin Editörü'ndeki «◈ Kasa» panelindedir. Bağlı olmayan bir servisin kartındaki «Bağla» düğmesiyle başlayın. Geliştirici araçları (MCP) sayfanın en altındadır.</p>
       <div class="bagOzet" id="bagOzet" aria-label="Bağlantı durumu özeti">
         <div class="bagKart" data-bag="comp"><b>Gmail / Outlook / Takvim</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="comp">Bağla</button></div>
         <div class="bagKart" data-bag="imap"><b>Kurumsal E-posta</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="imap">Bağla</button></div>
         <div class="bagKart" data-bag="tg"><b>Telegram</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="tg">Bağla</button></div>
-        <div class="bagKart" data-bag="obs"><b>Beyin / Obsidian Kasası</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="obs">Bağla</button></div>
+        <div class="bagKart" data-bag="obs"><b>Beyin / Obsidian Kasası</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="obs">Kur</button></div>
       </div>
       <div class="satir" id="bagAsistanSatir" style="align-items:center;margin:0 0 14px">
         <b>Bağlantıları kullanacak asistanlar:</b>
@@ -1112,32 +1112,6 @@
             <button type="button" id="imapBaglaBtn" data-ikon="bagla">Test Et ve Bağla</button>
           </div>
           <div class="bilgi">Hesap ayarları ve şifreniz yalnızca kendi bilgisayarınızda şifreli/yerel olarak saklanır.</div>
-        </details>
-      </section>
-      <section class="kutu" id="obsidianKutu">
-        <h2>Beyin / Obsidian Kasası</h2>
-        <div class="bilgi" style="margin-top:0;margin-bottom:8px">Yerel Obsidian notlarınızı ve Beyin hafıza kasasını görüntüleyin, editöre aktarın veya çıktıları kasaya kaydedin.</div>
-        <div class="modOzet" id="obsDurumSatir"></div>
-        <div class="satir" style="align-items:center;margin:8px 0">
-          <button type="button" id="obsAcBtn" data-ikon="bagla">Obsidian'da Aç</button>
-          <button type="button" id="obsSyncBtn" data-ikon="yenile">Beyin Eşitle (Sync)</button>
-          <button type="button" id="obsYenileBtn" data-ikon="yenile">Yenile</button>
-          <span id="obsOzetBilgi" class="bilgi" style="margin:0">Kasa denetleniyor…</span>
-        </div>
-        <div class="satir" style="margin-bottom:8px">
-          <input id="obsAra" placeholder="Beynim kasasında not ara… (ör: kvkk, karar, kural)" style="flex:1 1 220px;min-width:0" aria-label="Obsidian not ara">
-        </div>
-        <div id="obsNotListe" class="modListe" style="max-height:300px;overflow:auto"></div>
-        <div class="mcpSonuc" id="obsSonuc" role="status" aria-live="polite"></div>
-        <details class="gelismisKutu" id="obsGelismis" style="margin-top:8px" data-kurulum="Kurulum: Obsidian kasa klasörünü seç" data-ayar="Ayarlar (kasa ve kayıt klasörü)">
-          <summary>Kurulum: Obsidian kasa klasörünü seç</summary>
-          <div class="satir" style="align-items:center">
-            <input id="obsVaultYol" placeholder="Obsidian kasa klasörü (ör: C:\Users\...\Documents\Beynim)" style="flex:2 1 240px;min-width:0" aria-label="Obsidian kasa yolu">
-            <button type="button" id="obsVaultSecBtn" data-ikon="klasor">Klasör Seç</button>
-            <input id="obsKayitKlasor" placeholder="Varsayılan kayıt klasörü (ör: knowledge/konsey)" style="flex:1 1 170px;min-width:0" aria-label="Varsayılan kayıt klasörü">
-            <button type="button" id="obsAyarKaydetBtn" data-ikon="kaydet">Ayarları Kaydet</button>
-          </div>
-          <div class="bilgi">Notlar varsayılan olarak seçili kayıt klasörüne Markdown (.md) dosyası olarak kaydedilir ve <code>beyin.py sync</code> ile eşitlenir.</div>
         </details>
       </section>
       <details class="gelismisKutu kutu" id="mcpTeknikKutu">
@@ -1356,6 +1330,7 @@
           <div class="docAkordeonSag">
             <button type="button" id="docAiAc" class="docPanelBtn" aria-expanded="false" aria-controls="docAiKutu" title="Model / AI yardımcı panelini aç/kapat">✦ AI</button>
             <button type="button" id="docSohbetPanelAc" class="docPanelBtn" aria-expanded="false" aria-controls="docSohbetKutu" title="Sohbetten çıktı aktarma panelini aç/kapat">⇄ Sohbet</button>
+            <button type="button" id="docKasaAc" class="docPanelBtn" aria-expanded="false" aria-controls="docKasaKutu" title="Beyin / Obsidian kasası panelini aç/kapat">◈ Kasa</button>
             <button type="button" id="docKarsilastirBtn" class="docPanelBtn" aria-pressed="false" title="Öncesi / Sonrası fark görünümünü aç/kapat">⇄ Öncesi / Sonrası</button>
             <button type="button" id="docTamEkranBtn" aria-pressed="false" title="Metin alanını tam ekran yap / küçült (metin alanına çift tıklayarak da açıp kapatabilirsiniz)">⛶ Tam Ekran</button>
           </div>
@@ -1403,6 +1378,31 @@
             <button type="button" id="docSohbetCek" data-ikon="indir" title="Seçili sohbetin çıktısını editöre aktar">Sohbetten Aktar</button>
             <button type="button" id="docSohbetAc" data-ikon="bagla" title="Bağlı sohbeti yan panelde aç (belge üzerinde modelle konuş)">Sohbeti Yan Panelde Aç</button>
           </div>
+        </div>
+        <div id="docKasaKutu" class="docPanelKutu" hidden>
+        <div class="bilgi" style="margin-top:0;margin-bottom:8px">Beyin / Obsidian kasanızdaki notları arayın, «Editöre Al» ile buraya açın; editördeki metni araç çubuğundaki «Obsidian» düğmesiyle kasaya kaydedin.</div>
+        <div class="modOzet" id="obsDurumSatir"></div>
+        <div class="satir" style="align-items:center;margin:8px 0">
+          <button type="button" id="obsAcBtn" data-ikon="bagla">Obsidian'da Aç</button>
+          <button type="button" id="obsSyncBtn" data-ikon="yenile">Beyin Eşitle (Sync)</button>
+          <button type="button" id="obsYenileBtn" data-ikon="yenile">Yenile</button>
+          <span id="obsOzetBilgi" class="bilgi" style="margin:0">Kasa denetleniyor…</span>
+        </div>
+        <div class="satir" style="margin-bottom:8px">
+          <input id="obsAra" placeholder="Beynim kasasında not ara… (ör: kvkk, karar, kural)" style="flex:1 1 220px;min-width:0" aria-label="Obsidian not ara">
+        </div>
+        <div id="obsNotListe" class="modListe" style="max-height:300px;overflow:auto"></div>
+        <div class="mcpSonuc" id="obsSonuc" role="status" aria-live="polite"></div>
+        <details class="gelismisKutu" id="obsGelismis" style="margin-top:8px" data-kurulum="Kurulum: Obsidian kasa klasörünü seç" data-ayar="Ayarlar (kasa ve kayıt klasörü)">
+          <summary>Kurulum: Obsidian kasa klasörünü seç</summary>
+          <div class="satir" style="align-items:center">
+            <input id="obsVaultYol" placeholder="Obsidian kasa klasörü (ör: C:\Users\...\Documents\Beynim)" style="flex:2 1 240px;min-width:0" aria-label="Obsidian kasa yolu">
+            <button type="button" id="obsVaultSecBtn" data-ikon="klasor">Klasör Seç</button>
+            <input id="obsKayitKlasor" placeholder="Varsayılan kayıt klasörü (ör: knowledge/konsey)" style="flex:1 1 170px;min-width:0" aria-label="Varsayılan kayıt klasörü">
+            <button type="button" id="obsAyarKaydetBtn" data-ikon="kaydet">Ayarları Kaydet</button>
+          </div>
+          <div class="bilgi">Notlar varsayılan olarak seçili kayıt klasörüne Markdown (.md) dosyası olarak kaydedilir ve <code>beyin.py sync</code> ile eşitlenir.</div>
+        </details>
         </div>
         <div id="docAiKutu" class="docAiKutu docPanelKutu" hidden>
           <div class="docGrup">
@@ -4606,7 +4606,7 @@ function mcpVeSkillYukle() {
   tgYukle();
   if (!mcpVeri) mcpYukle(false); else mcpCiz();
   if (!skillVeri) skillYukle(); else skillCiz();
-  if (typeof obsidianYukle === "function") obsidianYukle();
+  if (!obsVeri && typeof obsidianYukle === "function") obsidianYukle();  // yalnız özet kart için; liste Editör › Kasa panelinde
 }
 
 const compOturumEtiketleri = {
@@ -5215,7 +5215,7 @@ function bagOzetCiz() {
     if (!kart) continue;
     kart.classList.toggle("bagli", !!d?.[0]);
     kart.querySelector(".bagDurum").textContent = d ? (d[0] ? "✓ " : "") + d[1] : "Denetleniyor…";
-    kart.querySelector("button").textContent = d?.[0] ? "Yönet" : "Bağla";
+    kart.querySelector("button").textContent = ad === "obs" ? (d?.[0] ? "Kasayı Aç" : "Kur") : d?.[0] ? "Yönet" : "Bağla";
   }
 }
 // Kurulum katlaması: bağlı değilken "Kurulum" başlığıyla açık, bağlanınca "Ayarlar" başlığıyla kapanır (durum değişince bir kez).
@@ -5227,9 +5227,13 @@ function bagAyar(secici, bagli) {
   el.querySelector("summary").textContent = bagli ? el.dataset.ayar : el.dataset.kurulum;
   el.querySelector(".bagAdim")?.toggleAttribute("hidden", bagli);
 }
-const BAG_HEDEF = {comp: ["#compKutu", "#compGelismis"], imap: ["#imapKutu", "#imapGelismis"], tg: ["#tgKutu"], obs: ["#obsidianKutu", "#obsGelismis"]};
+const BAG_HEDEF = {comp: ["#compKutu", "#compGelismis"], imap: ["#imapKutu", "#imapGelismis"], tg: ["#tgKutu"]};
 $("#bagOzet")?.addEventListener("click", e => {
   const b = e.target.closest("[data-bag-git]");
+  if (b?.dataset.bagGit === "obs") {  // kasa Editör'deki yan panelde
+    gorunumAyarla("editor");
+    return kasaPanelAc(true, !b.closest(".bagKart").classList.contains("bagli"));
+  }
   const [kutu, ayar] = BAG_HEDEF[b?.dataset.bagGit] || [];
   if (!kutu) return;
   if (ayar && !b.closest(".bagKart").classList.contains("bagli")) $(ayar).open = true;  // bağlı değilse kurulum adımları açık gelsin
@@ -6460,6 +6464,7 @@ function docMenuAyarla(acik) {
   if (!acik) {
     docPanelAyarla($("#docAiAc"), $("#docAiKutu"), false, "konseyDocAiAcik");
     docPanelAyarla($("#docSohbetPanelAc"), $("#docSohbetKutu"), false, null);
+    docPanelAyarla($("#docKasaAc"), $("#docKasaKutu"), false, null);
   }
 }
 docMenuAyarla(localStorage.getItem("konseyDocMenuAcik") !== "0");
@@ -6506,6 +6511,13 @@ $("#docSohbetPanelAc").onclick = () => {
   const ac = $("#docSohbetKutu").hidden;
   docPanelAyarla($("#docSohbetPanelAc"), $("#docSohbetKutu"), ac, null);
 };
+// Kasa paneli: not listesi panel açılınca yüklenir (kasa taraması pahalı, her sayfa açılışında yapılmaz).
+function kasaPanelAc(ac = true, kurulum = false) {
+  if (ac) { docMenuAyarla(true); obsidianYukle(); }
+  docPanelAyarla($("#docKasaAc"), $("#docKasaKutu"), ac, null);
+  if (kurulum) $("#obsGelismis").open = true;
+}
+$("#docKasaAc").onclick = () => kasaPanelAc($("#docKasaKutu").hidden);
 docAiAracEl.innerHTML = ["claude", "codex", "agy", "openrouter", "opencode"].map(a => `<option value="${a}">${a}</option>`).join("");
 if ([...docAiAracEl.options].some(o => o.value === localStorage.getItem("konseyDocArac"))) docAiAracEl.value = localStorage.getItem("konseyDocArac");
 function docAiEforDoldur() {
