@@ -4487,7 +4487,7 @@ def _obsidian_vault_al():
     return Path(vault), ayar
 
 
-def obsidian_durum(ara="", limit=60):
+def obsidian_durum(ara="", limit=60, ozet=False):  # ozet: yalnız bağlı mı; kasayı taramaz (Bağlantılar kartı)
     ayar = obsidian_ayar_oku()
     vault_str = ayar["vault"]
     v_path = Path(vault_str) if vault_str else None
@@ -4502,7 +4502,7 @@ def obsidian_durum(ara="", limit=60):
         except OSError:
             pass
     notlar, sayilar = [], {"toplam": 0, "knowledge": 0, "daily": 0, "companion": 0}
-    if bagli:
+    if bagli and not ozet:
         v_kok = v_path.resolve()
         for kok_d, altlar, dosyalar in os.walk(v_kok):
             altlar[:] = [d for d in altlar if not d.startswith(".") and (ara_temiz or d.lower() != "receipts")]
@@ -4540,6 +4540,7 @@ def obsidian_durum(ara="", limit=60):
         notlar.sort(key=lambda x: -x["mtime"])
     return {
         "bagli": bagli,
+        "ozet": ozet,
         "vault": vault_str,
         "vault_ad": v_path.name if bagli else "",
         "obsidian_kurulu": bool(_obsidian_exe_bul()),
@@ -5074,7 +5075,7 @@ class H(BaseHTTPRequestHandler):
             return self.gonder(200, telegram_koprusu.ozet())
         if yol == "/api/obsidian":
             try:
-                return self.gonder(200, obsidian_durum((qs.get("ara") or [""])[0], int((qs.get("limit") or ["60"])[0] or 60)))
+                return self.gonder(200, obsidian_durum((qs.get("ara") or [""])[0], int((qs.get("limit") or ["60"])[0] or 60), (qs.get("ozet") or [""])[0] == "1"))
             except (AssertionError, ValueError) as e:
                 return self.gonder(400, {"hata": str(e)})
         if yol == "/api/obsidian/not":
@@ -7655,6 +7656,16 @@ def test():
             globals()["subprocess"].run = eski_run
             globals()["AGY_MODEL_ONBELLEK"] = eski_agy_ob
             _modeller.clear(); _modeller.update(eski_mod_tab)
+    with tempfile.TemporaryDirectory() as td_ob:  # kasa özeti dosya taramaz
+        eski_ayar_oku = globals()["obsidian_ayar_oku"]
+        globals()["obsidian_ayar_oku"] = lambda: {"vault": td_ob, "varsayilan_klasor": "knowledge/konsey"}
+        try:
+            (Path(td_ob) / "not.md").write_text("# Not", encoding="utf-8")
+            tam, oz = obsidian_durum(), obsidian_durum(ozet=True)
+            assert tam["sayilar"]["toplam"] == 1 and tam["notlar"] and not tam["ozet"], tam
+            assert oz["bagli"] and oz["ozet"] and not oz["notlar"] and not oz["sayilar"]["toplam"], oz
+        finally:
+            globals()["obsidian_ayar_oku"] = eski_ayar_oku
     print("self-check tamam")
 
 

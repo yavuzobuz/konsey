@@ -4606,7 +4606,7 @@ function mcpVeSkillYukle() {
   tgYukle();
   if (!mcpVeri) mcpYukle(false); else mcpCiz();
   if (!skillVeri) skillYukle(); else skillCiz();
-  if (!obsVeri && typeof obsidianYukle === "function") obsidianYukle();  // yalnız özet kart için; liste Editör › Kasa panelinde
+  if (!obsVeri && typeof obsidianYukle === "function") obsidianYukle(undefined, true);  // yalnız özet kart için; liste Editör › Kasa panelinde
 }
 
 const compOturumEtiketleri = {
@@ -5291,17 +5291,18 @@ function obsidianCiz() {
     </div>`;
   }).join("");
 }
-async function obsidianYukle(ara) {
+async function obsidianYukle(ara, ozet = false) {
   try {
     const q = (ara !== undefined ? ara : ($("#obsAra")?.value || "")).trim();
-    const url = "/api/obsidian" + (q ? "?ara=" + encodeURIComponent(q) : "");
+    const url = "/api/obsidian" + (ozet ? "?ozet=1" : q ? "?ara=" + encodeURIComponent(q) : "");
     const res = await apiGet(url);
     const veri = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(res.status === 404 ? "Sunucu yeniden başlatılmalı (yeni Obsidian bağlantısı için)" : (veri.hata || "Obsidian durumu alınamadı"));
     }
     obsVeri = veri;
-    obsidianCiz();
+    if (veri.ozet) bagOzetCiz();  // özet yanıtında not listesi yok; paneli çizme
+    else obsidianCiz();
   } catch (e) {
     mcpSonuc("#obsSonuc", "hata", "✗ " + e.message);
     obsHata = true; bagOzetCiz();
