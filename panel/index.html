@@ -534,6 +534,13 @@
   .hataTeknikDetay summary { cursor:pointer; }
   .hataTeknikDetay code { word-break:break-all; font-family:Consolas,monospace; }
   #hataKapat { flex:none; padding:2px 9px; font-size:15px; line-height:1.2; border-radius:6px; }
+  .bagBaslik { display:flex; flex-wrap:wrap; gap:14px; justify-content:space-between; align-items:center; margin:0 0 14px; padding:16px 18px;
+    border:1px solid var(--g3); border-left:4px solid var(--g); border-radius:12px; background:color-mix(in srgb, var(--g) 6%, transparent); font-family:system-ui,"Segoe UI",sans-serif; }
+  .bagBaslikMetin { flex:1 1 320px; min-width:0; }
+  .bagBaslikMetin > b { display:block; font-size:20px; }
+  .bagBaslikMetin p { margin:4px 0 8px; font-size:14px; line-height:1.5; }
+  .bagBaslikMetin span { display:inline-block; margin:0 6px 4px 0; padding:2px 10px; font-size:12px; color:var(--g2); border:1px solid var(--g3); border-radius:999px; }
+  .bagServis { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
   .bagOzet { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; margin:0 0 14px; }
   .bagKart { border:1px solid var(--g3); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
   .bagKart b { font-size:13px; }
@@ -982,7 +989,18 @@
       </section>
     </div>
     <div id="mcpSayfa" hidden aria-label="Bağlantılar">
-      <p class="sayfaGiris">Asistanların kullanacağı hesapları buradan bağlarsınız: Gmail/Outlook ve takvim, kurumsal e-posta ve Telegram. Beyin kasasının durumu da burada görünür; kasa notları Metin Editörü'ndeki «◈ Kasa» panelindedir. Bağlı olmayan bir servisin kartındaki «Bağla» düğmesiyle başlayın. Geliştirici araçları (MCP) sayfanın en altındadır.</p>
+      <div class="bagBaslik">
+        <div class="bagBaslikMetin">
+          <b>Bağlantılar</b>
+          <p>Asistanların kullanacağı hesapları bağlayın. Bağlı olmayan bir karttaki «Bağla» ile başlayın.</p>
+          <span>Kasa notları: Metin Editörü › ◈ Kasa</span>
+          <span>Geliştirici araçları (MCP): sayfanın en altında</span>
+        </div>
+        <div class="bagServis">
+          <button id="sunucuYenidenBaslat" data-ikon="yenile" title="Arka plan servisini güvenli şekilde yeniden başlatır">Konsey Servisini Yeniden Başlat</button>
+          <label class="bilgi" style="margin:0"><input type="checkbox" id="yenidenDevam" checked> yarım kalan işler kaldığı yerden devam etsin</label>
+        </div>
+      </div>
       <div class="bagOzet" id="bagOzet" aria-label="Bağlantı durumu özeti">
         <div class="bagKart" data-bag="comp"><b>Gmail / Outlook / Takvim</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="comp">Bağla</button></div>
         <div class="bagKart" data-bag="imap"><b>Kurumsal E-posta</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="imap">Bağla</button></div>
@@ -1117,13 +1135,8 @@
         </details>
       </section>
       <details class="gelismisKutu kutu" id="mcpTeknikKutu">
-        <summary>Geliştirici: Harici Araçlar (MCP), Beceriler ve Servis</summary>
+        <summary>Geliştirici: Harici Araçlar (MCP) ve Beceriler</summary>
         <div style="display:flex;flex-direction:column;gap:14px;margin-top:8px">
-          <div class="satir" style="align-items:center;margin:0">
-            <b>Servis:</b>
-            <button id="sunucuYenidenBaslat" data-ikon="yenile" title="Arka plan servisini güvenli şekilde yeniden başlatır">Konsey Servisini Yeniden Başlat</button>
-            <label class="bilgi" style="margin:0"><input type="checkbox" id="yenidenDevam" checked> yarım kalan işler kaldığı yerden devam etsin</label>
-          </div>
           <section class="kutu" style="margin-bottom:0">
             <h2>Asistanların Araç Bağlantıları</h2>
             <div id="mcpMatris"></div>
@@ -5195,6 +5208,7 @@ $("#imapKaldirBtn").onclick = async () => {
 // comp.giris yalnız "API anahtarı yok" demek; gerçek giriş durumu compOturumlar'da. null = denetleniyor.
 function compKartDurumu() {
   if (!mcpVeri) return null;
+  if (mcpVeri.hata) return [false, "Durum alınamadı"];  // liste okunamadıysa "Bağlı değil" deme
   const comp = mcpVeri.composio || {};
   const etkin = ["claude", "codex", "agy"].filter(a => comp[a]?.etkin);
   if (!etkin.length) return [false, "Bağlı değil"];
@@ -5212,7 +5226,7 @@ function bagOzetCiz() {
   const etkin = o => ["claude", "codex", "agy"].filter(a => o?.[a]?.etkin);
   const durumlar = {
     comp: compKartDurumu(),
-    imap: !mcpVeri ? null : ih.eposta && ih.parola_var && etkin(im).length ? [true, `Bağlı · ${ih.eposta}`] : [false, ih.eposta ? "Kurulum tamamlanmadı" : "Bağlı değil"],
+    imap: !mcpVeri ? null : mcpVeri.hata ? [false, "Durum alınamadı"] : ih.eposta && ih.parola_var && etkin(im).length ? [true, `Bağlı · ${ih.eposta}`] : [false, ih.eposta ? "Kurulum tamamlanmadı" : "Bağlı değil"],
     tg: !tgVeri ? null : tgVeri.bagli && tgVeri.eslesti ? [true, `Bağlı · @${tgVeri.bot_kullanici || "bot"}`] : [false, tgVeri.bagli ? "Eşleştirme bekliyor" : "Bağlı değil"],
     obs: !obsVeri ? (obsHata ? [false, "Durum alınamadı"] : null) : obsVeri.bagli ? [true, `Bağlı · ${obsVeri.vault_ad || "kasa"}`] : [false, "Kasa seçilmedi"],
   };
