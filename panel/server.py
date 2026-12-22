@@ -997,8 +997,9 @@ def aktif_takim_uyeleri():
         return "", []
 
 
-CLAUDE_MODELLER = [{"id": "sonnet", "ad": "Sonnet 5.5"}, {"id": "opus", "ad": "Opus 5.5"},
-                   {"id": "haiku", "ad": "Haiku 5.5"}, {"id": "fable", "ad": "Fable 5.2"}]  # Agent aracının kabul ettiği adlar
+CLAUDE_MODELLER = [{"id": "sonnet", "ad": "Sonnet"}, {"id": "opus", "ad": "Opus"},
+                   {"id": "haiku", "ad": "Haiku"}, {"id": "fable", "ad": "Fable"}]  # Agent aracının kabul ettiği adlar (takma ad: hep en yeni sürüm)
+CLAUDE_KATALOG = Path.home() / ".claude" / "cache" / "model-catalog"
 AGY_MODEL_ONBELLEK = KOK / "agy-modeller.json"
 _modeller = {"zaman": 0, "veri": None}
 _modeller_kilit = threading.Lock()
@@ -1232,6 +1233,25 @@ def _agy_modelleri_cek(timeout=120):
     return mevcut
 
 
+def _claude_modelleri(klasor=None):
+    """Takma adların güncel sürüm adı Claude Code'un kendi model kataloğundan (en son çekilen) okunur; katalog yoksa sürümsüz adlar."""
+    en_yeni, adlar = 0, {}
+    for yol in Path(klasor or CLAUDE_KATALOG).glob("*.json"):
+        try:
+            d = json.loads(yol.read_text(encoding="utf-8"))
+            liste = d["catalog"]["config"]["models"]
+            bulunan = {}
+            for m in liste:
+                aile = re.match(r"claude-([a-z]+)-", str(m.get("id") or ""))
+                if aile and m.get("section") == "main" and m.get("name"):
+                    bulunan.setdefault(aile.group(1), str(m["name"]))
+            if bulunan and d.get("fetchedAt", 0) > en_yeni:
+                en_yeni, adlar = d["fetchedAt"], bulunan
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return [{**m, "ad": adlar.get(m["id"], m["ad"])} for m in CLAUDE_MODELLER]
+
+
 def _codex_yerel_modelleri_oku():
     try:
         c = json.loads((Path.home() / ".codex" / "models_cache.json").read_text(encoding="utf-8"))
@@ -1267,7 +1287,7 @@ def _modeller_tazele_senkron():
         _modeller_durum["calisiyor"] = True
         try:
             veri = {
-                "claude": CLAUDE_MODELLER,
+                "claude": _claude_modelleri(),
                 "codex": _codex_yerel_modelleri_oku(),
                 "agy": _agy_modelleri_cek(),
                 "opencode_cli": _opencode_modelleri_cek(),
@@ -1292,7 +1312,7 @@ def modeller(yenile=False):
     elif not _modeller["veri"] or time.time() - _modeller["zaman"] >= 600:
         onceki = _modeller.get("veri") or {}
         veri = {
-            "claude": CLAUDE_MODELLER,
+            "claude": _claude_modelleri(),
             "codex": _codex_yerel_modelleri_oku(),
             "agy": onceki.get("agy") or _agy_onbellek_oku(),
             "opencode_cli": onceki.get("opencode_cli") or [],

@@ -1727,6 +1727,17 @@ function modelSecenek(u) {
   return ekstra + liste.map(m => `<option value="${esc(m.id)}" ${m.id === u.model ? "selected" : ""}>${esc(m.ad)}</option>`).join("");
 }
 let agyModelBekleTimer = null, agyModelDeneme = 0;
+// açık kalan sayfa da yeni modelleri görsün: odaklanınca ve 10 dakikada bir sessizce bakılır, liste değiştiyse seçiciler yenilenir
+async function modelleriTazele() {
+  if (document.hidden || !modelListe?.claude) return;
+  try {
+    const yeni = await (await fetch("/api/modeller")).json();
+    if (yeni?.claude && JSON.stringify(yeni) !== JSON.stringify(modelListe)) modelleriYukle(false);
+  } catch {}
+}
+setInterval(modelleriTazele, 600000);
+addEventListener("focus", modelleriTazele);
+
 async function modelleriYukle(yenile) {
   if (yenile) agyModelDeneme = 0;
   clearTimeout(agyModelBekleTimer);
