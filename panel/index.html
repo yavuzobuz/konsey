@@ -993,6 +993,7 @@
           <b>Bağlı hesaplar</b>
           <div id="compHesapListe" class="modOzet" style="flex:1"></div>
           <button id="compHesapYenile" type="button" data-ikon="yenile">Hesapları Yenile</button>
+          <button id="compKaldir" class="kirmizi" hidden data-ikon="sil">Kaldır</button>
         </div>
         <div id="compHesapDurum" class="bilgi" role="status"></div>
         <div class="satir" style="align-items:center">
@@ -1002,8 +1003,8 @@
         </div>
         <div class="bilgi" id="compOturumNot" role="status"></div>
         <div class="mcpSonuc" id="compSonuc" role="status" aria-live="polite"></div>
-        <details class="gelismisKutu" id="compGelismis">
-          <summary>Bağlantı Kurulumu ve Ayarlar (Asistan Seçimi, İsteğe Bağlı Anahtar)</summary>
+        <details class="gelismisKutu" id="compGelismis" data-kurulum="Kurulum: Gmail / Outlook / Takvim bağla" data-ayar="Ayarlar (asistan seçimi, isteğe bağlı anahtar)">
+          <summary>Kurulum: Gmail / Outlook / Takvim bağla</summary>
           <ol class="bagAdim"><li>Hangi asistanların kullanacağını seçip «Bağlantıyı Kaydet»e basın.</li><li>Yukarıda çıkan «… ile Giriş Yap» düğmesiyle tarayıcıda hesabınızı onaylayın.</li><li>«Hesapları Yenile» ile bağlı hesabınızı görün.</li></ol>
           <div class="modOzet" id="compDurumSatir" style="margin-bottom:8px"></div>
           <div class="satir" style="align-items:center;margin:8px 0">
@@ -1022,7 +1023,6 @@
             <label><input type="checkbox" id="compCodex" checked> Codex</label>
             <label><input type="checkbox" id="compAgy" checked> Agy</label>
             <button id="compBagla" data-ikon="bagla">Bağlantıyı Kaydet</button>
-            <button id="compKaldir" class="kirmizi" hidden data-ikon="sil">Kaldır</button>
           </div>
           <div class="bilgi">Gmail veya Outlook ilk kullanımda tarayıcı üzerinden hesap izni isteyebilir.</div>
         </details>
@@ -1031,21 +1031,27 @@
         <h2>Telegram (Telefondan Görev Verme)</h2>
         <div class="bilgi" style="margin-top:0;margin-bottom:8px">Telefonunuzdan Telegram mesajı göndererek ofis bilgisayarınızdaki Konsey'e görev verebilirsiniz.</div>
         <div class="modOzet" id="tgDurumSatir"></div>
+        <div id="tgAdim1">
+          <div class="bilgi" style="margin:8px 0 4px"><b id="tgAdim1Baslik">Adım 1/2 · Bot anahtarı:</b> Telegram'da @BotFather'dan yeni bot açın, verdiği anahtarı buraya yapıştırıp «Botu Bağla»ya basın.</div>
+          <div class="satir" style="align-items:center;margin-top:0">
+            <input id="tgToken" type="password" placeholder="Bot Anahtarı (Token — ör: 123456789:AA…)" style="flex:2 1 220px;min-width:0" aria-label="Telegram bot anahtarı" autocomplete="off" spellcheck="false">
+            <button id="tgBagla" type="button" data-ikon="bagla">Botu Bağla</button>
+          </div>
+        </div>
+        <div id="tgAdim2" hidden>
+          <div class="bilgi" style="margin:8px 0 4px"><b>Adım 2/2 · Eşleştirme:</b> «Eşleştir»e basın ve çıkan kodu kendi Telegram hesabınızdan bota gönderin.</div>
+          <div class="satir" style="align-items:center;margin-top:0"><button id="tgEsle" type="button" data-ikon="ekle">Eşleştir</button></div>
+        </div>
+        <div class="satir" style="align-items:center;margin:8px 0 0">
+          <button id="tgSifirla" type="button" hidden>Eşleşmeyi Sıfırla</button>
+          <button id="tgKaldir" type="button" class="kirmizi" hidden data-ikon="sil">Kaldır</button>
+        </div>
         <div id="tgEsleKutu" role="status" aria-live="polite" hidden></div>
         <div id="tgOnayBasarisiz" class="bilgi" hidden></div>
         <div class="mcpSonuc" id="tgSonuc" role="status" aria-live="polite"></div>
         <details class="gelismisKutu" id="tgGelismis">
-          <summary>Bot Kurulumu ve Gizlilik Ayarları</summary>
-          <ol class="bagAdim"><li>Telegram'da @BotFather'dan yeni bot açıp aldığınız bot anahtarını aşağıya yapıştırın, «Botu Bağla»ya basın.</li><li>«Eşleştir»e basın ve ekranda çıkan kodu kendi Telegram hesabınızdan bota gönderin.</li></ol>
-          <div class="satir" style="align-items:center;margin-top:4px">
-            <input id="tgToken" type="password" placeholder="Bot Anahtarı (Token — ör: 123456789:AA…)" style="flex:2 1 220px;min-width:0" aria-label="Telegram bot anahtarı" autocomplete="off" spellcheck="false">
-            <button id="tgBagla" type="button" data-ikon="bagla">Botu Bağla</button>
-            <button id="tgEsle" type="button" data-ikon="ekle" hidden>Eşleştir</button>
-            <button id="tgSifirla" type="button" hidden>Eşleşmeyi Sıfırla</button>
-            <button id="tgKaldir" type="button" class="kirmizi" hidden data-ikon="sil">Kaldır</button>
-          </div>
-          <details class="gelismisKutu" id="tgGizlilik">
-          <summary>Gizlilik ve Onay Seçenekleri (hepsi varsayılan kapalı)</summary>
+          <summary>Ayarlar: gizlilik ve onay seçenekleri (hepsi varsayılan kapalı)</summary>
+          <div class="satir" style="align-items:center;margin-top:4px"><button id="tgAnahtarDegistir" type="button" hidden>Bot Anahtarını Değiştir</button></div>
           <div class="satir" style="align-items:center">
             <label><input type="checkbox" id="tgYanit" disabled> Yanıt metnini de Telegram'a gönder</label>
             <span class="bilgi" style="margin:0;color:var(--y)">Dikkat (KVKK): Açıldığında asistan yanıtı Telegram üzerinden telefonunuza gider. Müvekkil gizliliği için gerekmedikçe kapalı tutun.</span>
@@ -1069,7 +1075,6 @@
             <label><input type="checkbox" id="tgKonsey" disabled> Ekip çalışmasını Telegram'dan başlat</label>
             <span class="bilgi" style="margin:0">Varsayılan KAPALI: Açıldığında telefonunuzdan tek asistan yerine tüm ekibi başlatabilirsiniz.</span>
           </div>
-          </details>
         </details>
       </section>
       <section class="kutu" id="imapKutu">
@@ -1078,11 +1083,13 @@
         <div class="modOzet" id="imapDurumSatir"></div>
         <div class="satir" style="align-items:center;margin:8px 0">
           <span id="imapHesapDurum" class="bilgi" style="margin:0">Kurumsal e-posta durumu kontrol ediliyor…</span>
+          <button type="button" id="imapTestBtn" hidden data-ikon="onay">Bağlantıyı Test Et</button>
+          <button type="button" id="imapKaldirBtn" class="kirmizi" hidden data-ikon="sil">Kaldır</button>
         </div>
         <div id="imapComposioMail" class="bilgi" hidden></div>
         <div class="mcpSonuc" id="imapSonuc" role="status" aria-live="polite"></div>
-        <details class="gelismisKutu" id="imapGelismis">
-          <summary>Hesap Kurulumu (E-posta, Parola ve Sunucu)</summary>
+        <details class="gelismisKutu" id="imapGelismis" data-kurulum="Kurulum: kurumsal e-posta hesabını bağla" data-ayar="Ayarlar (e-posta, parola, sunucu, asistan seçimi)">
+          <summary>Kurulum: kurumsal e-posta hesabını bağla</summary>
           <ol class="bagAdim"><li>E-posta adresinizi ve parolanızı (ya da uygulama şifrenizi) girin; sunucu çoğu zaman kendiliğinden doldurulur.</li><li>«Test Et ve Bağla»ya basın: önce bağlantı denenir, başarılıysa hesap kaydedilir ve seçili asistanlara bağlanır.</li></ol>
           <div class="satir" style="align-items:center">
             <input id="imapEposta" placeholder="E-posta (ör: info@buroadi.com)" style="flex:2 1 180px;min-width:0" aria-label="IMAP e-posta adresi">
@@ -1102,7 +1109,6 @@
             <label><input type="checkbox" id="imapCodex" checked> Codex</label>
             <label><input type="checkbox" id="imapAgy" checked> Agy</label>
             <button type="button" id="imapBaglaBtn" data-ikon="bagla">Test Et ve Bağla</button>
-            <button type="button" id="imapKaldirBtn" class="kirmizi" hidden data-ikon="sil">Kaldır</button>
           </div>
           <div class="bilgi">Hesap ayarları ve şifreniz yalnızca kendi bilgisayarınızda şifreli/yerel olarak saklanır.</div>
         </details>
@@ -1122,8 +1128,8 @@
         </div>
         <div id="obsNotListe" class="modListe" style="max-height:300px;overflow:auto"></div>
         <div class="mcpSonuc" id="obsSonuc" role="status" aria-live="polite"></div>
-        <details class="gelismisKutu" id="obsGelismis" style="margin-top:8px">
-          <summary>Obsidian Kasa ve Kayıt Klasörü Ayarları</summary>
+        <details class="gelismisKutu" id="obsGelismis" style="margin-top:8px" data-kurulum="Kurulum: Obsidian kasa klasörünü seç" data-ayar="Ayarlar (kasa ve kayıt klasörü)">
+          <summary>Kurulum: Obsidian kasa klasörünü seç</summary>
           <div class="satir" style="align-items:center">
             <input id="obsVaultYol" placeholder="Obsidian kasa klasörü (ör: C:\Users\...\Documents\Beynim)" style="flex:2 1 240px;min-width:0" aria-label="Obsidian kasa yolu">
             <button type="button" id="obsVaultSecBtn" data-ikon="klasor">Klasör Seç</button>
@@ -4742,11 +4748,7 @@ function mcpCiz() {
   $("#compAnahtarDurum").textContent = ak.var ? `✓ Bağlantı anahtarı kayıtlı (${ak.maske}, ${ak.kaynak})` : "ℹ API anahtarı isteğe bağlı (yalnızca özel anahtar kullanıyorsanız girin)";
   $("#compAnahtarDurum").style.color = ak.var ? "var(--g)" : "var(--g2)";
   $("#compKaldir").hidden = !["claude", "codex", "agy"].some(a => comp[a]?.var);
-  const compGelismis = $("#compGelismis");
-  if (compGelismis && compGelismis.dataset.ilk === undefined) {
-    compGelismis.dataset.ilk = "1";
-    compGelismis.open = !["claude", "codex", "agy"].some(a => comp[a]?.etkin);
-  }
+  bagAyar("#compGelismis", ["claude", "codex", "agy"].some(a => comp[a]?.etkin));
   if (!compSecimHazir && mcpVeri.composio) {
     for (const [a, id] of [["claude", "#compClaude"], ["codex", "#compCodex"], ["agy", "#compAgy"]]) {
       $(id).checked = !comp[a]?.etkin;
@@ -4764,8 +4766,8 @@ function mcpCiz() {
     : `${ih.eposta} · ${ih.parola_var ? "Kayıtlı, CLI bağlantısı yok" : "Parola gerekli"}`;
   $("#imapHesapDurum").style.color = imapHazir ? "var(--g)" : "var(--g2)";
   $("#imapKaldirBtn").hidden = !["claude", "codex", "agy"].some(a => im[a]?.var) && !ih.eposta;
-  const imapGel = $("#imapGelismis");
-  if (imapGel && imapGel.dataset.ilk === undefined) { imapGel.dataset.ilk = "1"; imapGel.open = !imapHazir; }
+  $("#imapTestBtn").hidden = !ih.eposta;
+  bagAyar("#imapGelismis", Boolean(imapHazir));
   if (mcpVeri.imap && !imapFormHazir) {
     imapFormHazir = true;
     const araclar = ih.araclar ?? (imapEtkin.length ? imapEtkin : undefined);
@@ -4913,7 +4915,7 @@ $("#compKaldir").onclick = async () => {
   durum(hepsi ? "Composio kaldırıldı" : "Composio kısmen kaldırıldı", !hepsi);
 };
 // ---- Telegram görev kutusu ----
-let tgVeri = null, tgKod = null, tgYukleniyor = false;  // tgKod: {kod, bitis(ms)} yalnız bellekte; sunucu GET'te kodu vermez
+let tgVeri = null, tgKod = null, tgYukleniyor = false, tgAnahtarGoster = false;  // tgKod: {kod, bitis(ms)} yalnız bellekte; sunucu GET'te kodu vermez
 async function tgYukle() {
   if (tgYukleniyor) return;
   tgYukleniyor = true;
@@ -4939,12 +4941,10 @@ function tgCiz() {
     v.hata ? r("hata: " + v.hata, "uyari") : ""].join("");
   $("#tgBagla").textContent = v.bagli ? "Bot Anahtarını Değiştir" : "Botu Bağla";
   $("#tgToken").placeholder = v.bagli ? "Bot anahtarı kayıtlı — değiştirmek için yenisini yapıştırın" : "Bot Anahtarı (Telegram @BotFather'dan alınan 123456:AA… kodu)";
-  const tgGel = $("#tgGelismis");
-  if (tgGel && tgGel.dataset.ilk === undefined) {
-    tgGel.dataset.ilk = "1";
-    tgGel.open = !v.bagli || !v.eslesti;
-  }
-  $("#tgEsle").hidden = !v.bagli || v.eslesti;
+  $("#tgAdim1").hidden = v.bagli && !tgAnahtarGoster;
+  $("#tgAdim1Baslik").textContent = v.bagli ? "Yeni bot anahtarı:" : "Adım 1/2 · Bot anahtarı:";
+  $("#tgAdim2").hidden = !v.bagli || v.eslesti;
+  $("#tgAnahtarDegistir").hidden = !v.bagli;
   $("#tgSifirla").hidden = !v.eslesti;
   $("#tgKaldir").hidden = !v.bagli;
   $("#tgYanit").disabled = !v.bagli;
@@ -4993,7 +4993,7 @@ $("#tgBagla").onclick = async () => {
   $("#tgBagla").disabled = true; tgSonuc("bekle", "⏳ belirteç Telegram'da doğrulanıyor (getMe)…");
   try {
     tgVeri = await post("/api/telegram-kaydet", {token: t});
-    $("#tgToken").value = ""; tgKod = null; tgCiz();
+    $("#tgToken").value = ""; tgKod = null; tgAnahtarGoster = false; tgCiz();
     tgSonuc("tamam", `✓ @${tgVeri.bot_kullanici} bağlandı. Şimdi «Eşleştir»e bas.`);
   } catch (e) { tgSonuc("hata", "✗ " + e.message); }
   finally { $("#tgBagla").disabled = false; }
@@ -5006,6 +5006,7 @@ async function tgEsleIste(yeniden) {
   } catch (e) { tgSonuc("hata", "✗ " + e.message); }
 }
 $("#tgEsle").onclick = () => tgEsleIste(false);
+$("#tgAnahtarDegistir").onclick = () => { tgAnahtarGoster = true; tgCiz(); $("#tgToken").focus(); };
 $("#tgSifirla").onclick = async () => {
   if (!await onayModal("Telegram eşleşmesi sıfırlansın mı? Yeni bir kodla yeniden eşleştirmen gerekir.", {baslik: "// EŞLEŞMEYİ SIFIRLA", onayYazi: "SIFIRLA", tehlike: true})) return;
   tgEsleIste(true);
@@ -5054,7 +5055,7 @@ const imapAlanlar = {
 };
 const imapHedefler = {claude: "#imapClaude", codex: "#imapCodex", agy: "#imapAgy"};
 const imapTaslakAnahtari = "konseyImapTaslak";
-const imapDugmeler = ["#imapBaglaBtn", "#imapKaldirBtn"].map($);
+const imapDugmeler = ["#imapBaglaBtn", "#imapTestBtn", "#imapKaldirBtn"].map($);
 let imapFormHazir = false;
 
 function imapFormDoldur(d, sunucuElle) {
@@ -5162,6 +5163,7 @@ async function imapKayitYap(test) {
   }
 }
 
+$("#imapTestBtn").onclick = () => imapKayitYap(true);  // kayıtlı parola boşsa sunucu kayıtlıyı kullanır
 $("#imapBaglaBtn").onclick = async () => {  // önce sunucuya bağlanıp dener ve kaydeder; başarılıysa asistanlara bağlar
   if (!imapFormVerisi().araclar.length) return mcpSonuc("#imapSonuc", "hata", "✗ en az bir hedef seç (claude / codex / agy)");
   if (!await imapKayitYap(true)) return;
@@ -5204,12 +5206,21 @@ function bagOzetCiz() {
     kart.querySelector("button").textContent = d?.[0] ? "Yönet" : "Bağla";
   }
 }
-const BAG_HEDEF = {comp: ["#compKutu", "#compGelismis"], imap: ["#imapKutu", "#imapGelismis"], tg: ["#tgKutu", "#tgGelismis"], obs: ["#obsidianKutu", "#obsGelismis"]};
+// Kurulum katlaması: bağlı değilken "Kurulum" başlığıyla açık, bağlanınca "Ayarlar" başlığıyla kapanır (durum değişince bir kez).
+function bagAyar(secici, bagli) {
+  const el = $(secici);
+  if (!el || el.dataset.bagli === String(bagli)) return;
+  el.dataset.bagli = String(bagli);
+  el.open = !bagli;
+  el.querySelector("summary").textContent = bagli ? el.dataset.ayar : el.dataset.kurulum;
+  el.querySelector(".bagAdim")?.toggleAttribute("hidden", bagli);
+}
+const BAG_HEDEF = {comp: ["#compKutu", "#compGelismis"], imap: ["#imapKutu", "#imapGelismis"], tg: ["#tgKutu"], obs: ["#obsidianKutu", "#obsGelismis"]};
 $("#bagOzet")?.addEventListener("click", e => {
   const b = e.target.closest("[data-bag-git]");
   const [kutu, ayar] = BAG_HEDEF[b?.dataset.bagGit] || [];
   if (!kutu) return;
-  if (!b.closest(".bagKart").classList.contains("bagli")) $(ayar).open = true;  // bağlı değilse kurulum adımları açık gelsin
+  if (ayar && !b.closest(".bagKart").classList.contains("bagli")) $(ayar).open = true;  // bağlı değilse kurulum adımları açık gelsin
   $(kutu).scrollIntoView({behavior: "smooth", block: "start"});
 });
 
@@ -5223,6 +5234,7 @@ function obsidianCiz() {
     return;
   }
   const v = obsVeri;
+  bagAyar("#obsGelismis", Boolean(v.bagli));
   const s = v.sayilar || {};
   satir.innerHTML = [
     `<span class="etiket ${v.bagli ? "ok" : "uyari"}">${v.bagli ? "Kasa Bağlı" : "Kasa Yok"}${v.vault_ad ? " · " + esc(v.vault_ad) : ""}</span>`,
