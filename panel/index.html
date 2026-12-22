@@ -3565,6 +3565,7 @@ function sohbetSayfaCiz(sonaKaydir = false) {
   $("#shbIpucu").textContent = panelOturum
     ? (aktifMi(u) ? "Asistan çalışıyor; yazdığınız mesaj sıraya alınır ve iş bitince kendiliğinden gönderilir." : "Aynı sohbete devam edebilirsiniz. Farklı model seçerseniz seçili modelle devam edilir.")
     : "Mesaj yazdığınızda aynı sohbet bağlamıyla devam edilir. Farklı bir model seçerek de devam edebilirsiniz.";
+  if (u.durum === "durduruldu" && shbSira[u.id]?.length) $("#shbIpucu").textContent = "İş durduruldu; sıradaki mesajlar bekliyor. Yeni bir mesaj gönderirsen o iş bitince sıra devam eder; istemediklerini × ile çıkar.";
   const kilitli = shbGonderiyor || !!(panelOturum && !u.durdurulabilir);
   $("#shbGonder").disabled = kilitli;
   $("#shbMetin").disabled = !!(panelOturum && !u.durdurulabilir);
@@ -3686,7 +3687,10 @@ $("#shbMesajlar")?.addEventListener("click", async e => {
 });
 
 // Sıra: iş sürerken yazılan mesajlar sohbet başına bekler, iş bitince sırayla gönderilir (sayfa yenilense de kalır).
-let shbSira = (() => { try { const v = JSON.parse(localStorage.getItem("konseySohbetSira") || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } })();
+// Tek kaynak localStorage: her okuma/değişiklikten önce yeniden okunur, böylece iki sekme aynı mesajı iki kez göndermez.
+// shortcut: iki sekme aynı milisaniyede okursa yine çakışabilir; gerekirse Web Locks API ile kilitle.
+const shbSiraOku = () => { try { const v = JSON.parse(localStorage.getItem("konseySohbetSira") || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } };
+let shbSira = shbSiraOku();
 function shbSiraKaydet() {
   for (const k of Object.keys(shbSira)) if (!Array.isArray(shbSira[k]) || !shbSira[k].length) delete shbSira[k];
   localStorage.setItem("konseySohbetSira", JSON.stringify(shbSira));
@@ -3694,6 +3698,7 @@ function shbSiraKaydet() {
 function shbSiraCiz() {
   const el = $("#shbSiraListe");
   if (!el) return;
+  shbSira = shbSiraOku();
   const liste = (shbAktifId && shbSira[shbAktifId]) || [];
   const imza = JSON.stringify(liste);
   el.hidden = !liste.length;
@@ -3703,23 +3708,25 @@ function shbSiraCiz() {
 }
 $("#shbSiraListe")?.addEventListener("click", e => {
   const b = e.target.closest("[data-shb-sira-sil]");
+  shbSira = shbSiraOku();
   if (!b || !shbSira[shbAktifId]) return;
   shbSira[shbAktifId].splice(Number(b.dataset.shbSiraSil), 1);
   shbSiraKaydet(); shbSiraCiz();
 });
-let shbSiraSonGonderim = 0;
 function shbSiraIsle() {  // her yoklamadan sonra: açık sohbetin işi bittiyse sıradakini gönder
-  const liste = shbAktifId && shbSira[shbAktifId];
-  if (!liste?.length || shbGonderiyor || !son) return;
-  if (Date.now() - shbSiraSonGonderim < 10000) return;  // yeni tur "çalışıyor" görünmeden ikinci mesaj gitmesin
+  if (shbGonderiyor || !son || !shbAktifId) return;
+  shbSira = shbSiraOku();
+  const liste = shbSira[shbAktifId];
+  if (!liste?.length) return;
+  if (Date.now() - Number(localStorage.getItem("konseySohbetSiraZaman") || 0) < 10000) return;  // yeni tur "çalışıyor" görünmeden ikinci mesaj gitmesin (tüm sekmeler için)
   const tum = [...son.uyeler, ...(son.oturumlar || [])];
   const u = tum.find(x => x.id === shbAktifId);
-  if (!u) return;
+  if (!u || u.durum === "durduruldu") return;  // Durdur'a basıldıysa sıra kendiliğinden yeni iş başlatmaz
   const ilgili = shbIlgiliKayitlar([u], new Map(tum.map(x => [x.id, x])));
   if ([u, ...ilgili].some(x => aktifMi(x) || izinBekliyorMu(x))) return;  // onay/izin bekleyen işte sıra durur
   const oge = liste.shift();
   shbSiraKaydet(); shbSiraCiz();
-  shbSiraSonGonderim = Date.now();
+  localStorage.setItem("konseySohbetSiraZaman", String(Date.now()));
   shbGonder(oge);
 }
 
@@ -3731,6 +3738,7 @@ async function shbGonder(sirali) {
   if (!mesaj && !ekler.length) return durum("Lütfen mesajınızı yazın veya dosya ekleyin.", true);
   const u = shbAktifId && son ? [...son.uyeler, ...(son.oturumlar || [])].find(x => x.id === shbAktifId) : null;
   if (!sirali && u && aktifMi(u)) {  // iş sürüyor: sunucu yeni mesajı reddeder ya da işi keser; sıraya al
+    shbSira = shbSiraOku();
     (shbSira[u.id] ||= []).push({mesaj, ekler, md: mdCevir});
     shbSiraKaydet();
     $("#shbMetin").value = ""; shbEkler = []; ekleriCiz("shb"); shbSiraCiz();
@@ -3765,6 +3773,7 @@ async function shbGonder(sirali) {
       durum("Mesaj gönderildi ✓");
       sesAlindi("devam", r.id || u.id);
       shbAktifId = r.id || u.id;
+      shbSira = shbSiraOku();
       if (shbAktifId !== u.id && shbSira[u.id]) {  // yeni tur yeni kart açtıysa sıra onunla gider
         shbSira[shbAktifId] = [...(shbSira[shbAktifId] || []), ...shbSira[u.id]];
         delete shbSira[u.id]; shbSiraKaydet();
@@ -3777,9 +3786,13 @@ async function shbGonder(sirali) {
     }
   } catch (e) {
     durum("HATA: " + e.message, true);
-    if (sirali) {  // sıradaki gönderilemedi: kaybolmasın, yazı kutusuna geri koy
-      $("#shbMetin").value = [mesaj, $("#shbMetin").value.trim()].filter(Boolean).join("\n\n");
-      shbEkler = [...ekler, ...shbEkler]; ekleriCiz("shb");
+    if (sirali && u) {  // sıradaki gönderilemedi: kalanlar onsuz gitmesin; hepsi sırasıyla yazı kutusuna döner, sıra boşalır
+      shbSira = shbSiraOku();
+      const hepsi = [{mesaj, ekler}, ...(shbSira[u.id] || [])];
+      delete shbSira[u.id]; shbSiraKaydet(); shbSiraCiz();
+      $("#shbMetin").value = [...hepsi.map(o => o.mesaj), $("#shbMetin").value.trim()].filter(Boolean).join("\n\n");
+      shbEkler = [...hepsi.flatMap(o => o.ekler || []), ...shbEkler].filter((x, i, a) => a.findIndex(y => y.yol === x.yol) === i);
+      ekleriCiz("shb");
     }
   } finally {
     shbGonderiyor = false;
