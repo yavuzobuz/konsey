@@ -573,6 +573,13 @@
   .shbOge { width:100%; display:flex; align-items:center; gap:7px; text-align:left; background:transparent !important; border:1px solid transparent !important; border-radius:7px; padding:6px 8px; font-size:12.5px; color:var(--w); }
   .shbOge:hover, .shbOge:focus-visible { background:rgba(0,255,102,.12) !important; color:var(--w) !important; border-color:var(--g3) !important; }
   .shbOge.aktif, .shbOge.aktif:hover { border-color:var(--g2) !important; background:rgba(0,255,102,.16) !important; color:var(--w) !important; font-weight:600; }
+  .shbOge .nokta[data-d="calisiyor"] { background:#22c55e; box-shadow:0 0 5px #22c55e; animation:hafifYanip 1.8s ease-in-out infinite; }
+  .shbOge .nokta[data-d="soru"] { background:#ff9500; }
+  .shbOge .nokta[data-d="izin"] { background:#ff3b30; }
+  .shbOge .nokta[data-d="bitti"] { background:#0b5226; }
+  .shbOge .nokta[data-d="kesildi"] { background:#8a8a8a; }
+  @keyframes hafifYanip { 50% { opacity:.3; } }
+  @media (prefers-reduced-motion:reduce) { .shbOge .nokta { animation:none !important; } }
   .shbOgeAd { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .shbOgeSure { font-size:11px; color:var(--g2); flex:none; }
   .shbOgeSil { display:none; flex:none; font-size:15px; line-height:1; padding:0 5px; border-radius:4px; color:var(--g2); cursor:pointer; }
@@ -684,7 +691,7 @@
     html[data-tema="acik"] #rain { display:none; }
     html[data-tema="acik"] * { text-shadow:none !important; }
     /* fotoğraf ve zaten beyaz olan kağıt görünümleri ikinci kez çevrilip asıl hâline döner */
-    html[data-tema="acik"] :is(img, video, iframe, input[type=checkbox], input[type=radio], .belgeKart.kagit, .docKagit:not(.koyu), #docFarkPanel:not(.koyu) .docFarkSutun) { filter:invert(1) hue-rotate(180deg); --g:#00ff66; --g2:#00b347; --r:#ff4d4d; }
+    html[data-tema="acik"] :is(.shbOge .nokta, img, video, iframe, input[type=checkbox], input[type=radio], .belgeKart.kagit, .docKagit:not(.koyu), #docFarkPanel:not(.koyu) .docFarkSutun) { filter:invert(1) hue-rotate(180deg); --g:#00ff66; --g2:#00b347; --r:#ff4d4d; }
     html[data-tema="acik"] :is(.belgeKart.kagit, .docKagit, .docFarkSutun) img { filter:none; }
   }
 </style>
@@ -3506,6 +3513,17 @@ function shbKokAnahtar(u, harita) {
   return ilk?.root_run_id || ilkId || u?.id || "";
 }
 
+const SHB_NOKTA_AD = {calisiyor: "Çalışıyor", soru: "Cevabını bekliyor", izin: "İznini bekliyor", bitti: "Bitti", kesildi: "Hata ya da durduruldu"};
+function shbNoktaDurumu(u, harita) {
+  const ilgili = shbIlgiliKayitlar([u], harita);
+  if (ilgili.some(x => x.durum === "bekliyor" || izinBekliyorMu(x))) return "izin";
+  if (ilgili.some(aktifMi)) return "calisiyor";
+  if (u.durum === "hata" || u.durum === "durduruldu") return "kesildi";
+  const cevap = u.cikti || u.turlar?.at(-1)?.yanit || [...(u.olaylar || [])].reverse().find(o => o.tur === "dedi")?.metin || "";
+  const sonSatir = String(cevap).replace(/https?:\/\/\S+/g, "").trim().split("\n").at(-1) || "";
+  return sonSatir.includes("?") ? "soru" : "bitti";  // shortcut: "cevabını bekliyor" = cevabın son satırında soru var
+}
+
 function sohbetSayfaCiz(sonaKaydir = false) {
   if (!$("#sohbetSayfa")) return;
   shbSecicileriHazirla();
@@ -3536,11 +3554,12 @@ function sohbetSayfaCiz(sonaKaydir = false) {
   const aktifKok = aktifU ? shbKokAnahtar(aktifU, kayitHarita) : "";
 
   const ogeHtml = u => {
+    const nd = shbNoktaDurumu(u, kayitHarita);
     const t = sure((aktifMi(u) ? simdi : (u.bitis || u.guncel || u.basla)) - u.basla);
     const ad = sohbetAdi(u) || u.uye || u.id;
     const seciliOge = shbAktifId === u.id || (u.zincir || []).includes(shbAktifId) || (aktifKok && shbKokAnahtar(u, kayitHarita) === aktifKok);
     return `<button type="button" class="shbOge${seciliOge ? " aktif" : ""}" data-shb-ac="${esc(u.id)}" title="${esc(ad)}">
-      <span class="nokta" style="flex:none"></span>
+      <span class="nokta" data-d="${nd}" title="${SHB_NOKTA_AD[nd]}"></span>
       <span class="shbOgeAd">${esc(ad)}</span>
       <span class="shbOgeSure">${esc(t)}</span>
       ${aktifMi(u) ? "" : `<span class="shbOgeSil" role="button" tabindex="0" data-shb-sil="${esc(u.id)}" title="Sohbeti kalıcı olarak sil" aria-label="${esc(ad)} sohbetini sil">×</span>`}
@@ -3548,12 +3567,12 @@ function sohbetSayfaCiz(sonaKaydir = false) {
   };
   $("#shbCalisanBaslik").hidden = !calisanlar.length;
   const cListe = $("#shbCalisanListe");
-  const cImza = calisanlar.map(u => `${u.id}:${u.durum}:${Math.round(u.guncel || 0)}`).join("|") + "|" + shbAktifId + "|" + aktifKok;
+  const cImza = calisanlar.map(u => `${u.id}:${u.durum}:${shbNoktaDurumu(u, kayitHarita)}:${Math.round(u.guncel || 0)}`).join("|") + "|" + shbAktifId + "|" + aktifKok;
   if (cListe.dataset.imza !== cImza) { cListe.dataset.imza = cImza; cListe.innerHTML = calisanlar.map(ogeHtml).join(""); }
 
   const gListe = $("#shbGecmisListe");
   const gorunenGecmis = gecmis.slice(0, shbLimit);
-  const gImza = gorunenGecmis.map(u => `${u.id}:${u.durum}`).join("|") + "|" + shbAktifId + "|" + aktifKok;
+  const gImza = gorunenGecmis.map(u => `${u.id}:${u.durum}:${shbNoktaDurumu(u, kayitHarita)}`).join("|") + "|" + shbAktifId + "|" + aktifKok;
   if (gListe.dataset.imza !== gImza) {
     gListe.dataset.imza = gImza;
     gListe.innerHTML = gorunenGecmis.length ? gorunenGecmis.map(ogeHtml).join("") : `<div class="bilgi" style="padding:4px 8px">Henüz tamamlanmış iş yok.</div>`;
