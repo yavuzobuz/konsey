@@ -66,6 +66,7 @@ SKILL_KAYNAKLAR = {
     "agy": {"yol": SKILL_HEDEFLER["agy"], "etiket": "agy / .agents", "yazilabilir": True, "esitlenebilir": True, "salt_oku": False},
     "gemini_config": {"yol": Path.home() / ".gemini" / "config" / "skills", "etiket": "agy / config", "yazilabilir": False, "esitlenebilir": False, "salt_oku": True},
 }
+MESAJ_SINIR = 20000  # sohbette tek mesaj (ek not) karakter sınırı; eklerle toplam 22000'i geçemez
 TOPLAM_ISTEM_SINIR = 28000  # SKILL-06: konsey_baslat ve tek_baslat için ortak toplam istem bütçesi (karakter)
 SKILL_INLINE_SINIR = 12000  # SKILL-05: göreve satır içi eklenen skill metni üst sınırı
 KORUMALI_SKILL_KOK = Path(__file__).resolve().parent.parent  # panelin kendi kaynağı (kopya dizini de korunur)
@@ -2676,7 +2677,7 @@ def devam_et(item_id, arac, model, ek_not="", efor="", ek_izin=None, ekler=None,
     model = str(model or "").strip()
     dogrula(MODEL_ID.match(model), "geçersiz model kimliği")
     ek_not = str(ek_not or "").strip()
-    dogrula(len(ek_not) <= 5000, "ek not çok uzun")
+    dogrula(len(ek_not) <= MESAJ_SINIR, f"mesaj çok uzun ({len(ek_not)}/{MESAJ_SINIR} karakter)")
     if ekler:  # model değiştirirken eklenen dosyalar da yeni modele gitsin (eskiden yok sayılıyordu)
         ek_not = ekleri_birlestir(ek_not, ekler, md_cevir=bool(md_cevir), dosya_butce=4000, toplam_butce=8000)
     k = kayit_bul(item_id)
@@ -2987,7 +2988,7 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
     """Çekmecedeki sohbet kutusu: panelden başlatılan Claude oturumunda --resume ile aynı oturumu sürdürür;
     diğer çalıştırmalarda (Codex/Agy/OpenCode/alt ajan) önceki görev + çıktıyı bağlam yaparak aynı modelde yeni tur açar."""
     mesaj = str(mesaj or "").strip()
-    dogrula(len(mesaj) <= 5000, "mesaj çok uzun")
+    dogrula(len(mesaj) <= MESAJ_SINIR, f"mesaj çok uzun ({len(mesaj)}/{MESAJ_SINIR} karakter)")
     if ekler and isinstance(ekler, list):
         mesaj = ekleri_birlestir(mesaj, ekler, md_cevir=bool(md_cevir), dosya_butce=4000, toplam_butce=8000)
     dogrula(mesaj and len(mesaj) <= 22000, "mesaj boş ya da çok uzun")
