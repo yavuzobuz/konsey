@@ -532,6 +532,14 @@
   .hataTeknikDetay summary { cursor:pointer; }
   .hataTeknikDetay code { word-break:break-all; font-family:Consolas,monospace; }
   #hataKapat { flex:none; padding:2px 9px; font-size:15px; line-height:1.2; border-radius:6px; }
+  .bagOzet { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:10px; margin:0 0 14px; }
+  .bagKart { border:1px solid var(--g3); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
+  .bagKart b { font-size:13px; }
+  .bagKart .bagDurum { font-size:12px; color:var(--g2); min-height:16px; }
+  .bagKart.bagli { border-color:var(--g); }
+  .bagKart.bagli .bagDurum { color:var(--g); }
+  .bagKart button { align-self:flex-start; }
+  .bagAdim { margin:0 0 10px; padding-left:20px; font-size:12.5px; line-height:1.6; }
   details.gelismisKutu { margin-top:10px; border:1px solid var(--g3); border-radius:8px; padding:6px 10px; }
   details.gelismisKutu > summary { cursor:pointer; font-weight:600; font-size:12.5px; padding:4px 2px; list-style-position:inside; }
   details.gelismisKutu[open] > summary { margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid var(--g3); }
@@ -971,9 +979,15 @@
         <div id="katListe" class="modListe"></div>
       </section>
     </div>
-    <div id="mcpSayfa" hidden aria-label="E-posta, Takvim, Telegram ve Uygulama Bağlantıları">
-      <p class="sayfaGiris">E-posta, takvim ve telefon (Telegram) bağlantılarınızı buradan yönetebilirsiniz.</p>
-      <section class="kutu">
+    <div id="mcpSayfa" hidden aria-label="Bağlantılar">
+      <p class="sayfaGiris">Asistanların kullanacağı hesapları buradan bağlarsınız: Gmail/Outlook ve takvim, kurumsal e-posta, Telegram ve Beyin kasası. Bağlı olmayan bir servisin kartındaki «Bağla» düğmesiyle başlayın. Geliştirici araçları (MCP) sayfanın en altındadır.</p>
+      <div class="bagOzet" id="bagOzet" aria-label="Bağlantı durumu özeti">
+        <div class="bagKart" data-bag="comp"><b>Gmail / Outlook / Takvim</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="comp">Bağla</button></div>
+        <div class="bagKart" data-bag="imap"><b>Kurumsal E-posta</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="imap">Bağla</button></div>
+        <div class="bagKart" data-bag="tg"><b>Telegram</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="tg">Bağla</button></div>
+        <div class="bagKart" data-bag="obs"><b>Beyin / Obsidian Kasası</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="obs">Bağla</button></div>
+      </div>
+      <section class="kutu" id="compKutu">
         <h2>E-posta ve Takvim Bağlantıları (Gmail, Outlook, Google Takvim)</h2>
         <div class="satir" style="align-items:center;margin-top:4px">
           <b>Bağlı hesaplar</b>
@@ -989,7 +1003,8 @@
         <div class="bilgi" id="compOturumNot" role="status"></div>
         <div class="mcpSonuc" id="compSonuc" role="status" aria-live="polite"></div>
         <details class="gelismisKutu" id="compGelismis">
-          <summary>Gelişmiş Bağlantı Ayarları (Sunucu, API Anahtarı ve Asistan Seçimi)</summary>
+          <summary>Bağlantı Kurulumu ve Ayarlar (Asistan Seçimi, İsteğe Bağlı Anahtar)</summary>
+          <ol class="bagAdim"><li>Hangi asistanların kullanacağını seçip «Bağlantıyı Kaydet»e basın.</li><li>Yukarıda çıkan «… ile Giriş Yap» düğmesiyle tarayıcıda hesabınızı onaylayın.</li><li>«Hesapları Yenile» ile bağlı hesabınızı görün.</li></ol>
           <div class="modOzet" id="compDurumSatir" style="margin-bottom:8px"></div>
           <div class="satir" style="align-items:center;margin:8px 0">
             <input id="compEkUygulamalar" placeholder="Ek uygulamalar (ör. notion, drive)" aria-label="Denetlenecek ek Composio uygulamaları" style="flex:1 1 200px">
@@ -1020,7 +1035,8 @@
         <div id="tgOnayBasarisiz" class="bilgi" hidden></div>
         <div class="mcpSonuc" id="tgSonuc" role="status" aria-live="polite"></div>
         <details class="gelismisKutu" id="tgGelismis">
-          <summary>Telegram Bot ve Gizlilik Ayarları</summary>
+          <summary>Bot Kurulumu ve Gizlilik Ayarları</summary>
+          <ol class="bagAdim"><li>Telegram'da @BotFather'dan yeni bot açıp aldığınız bot anahtarını aşağıya yapıştırın, «Botu Bağla»ya basın.</li><li>«Eşleştir»e basın ve ekranda çıkan kodu kendi Telegram hesabınızdan bota gönderin.</li></ol>
           <div class="satir" style="align-items:center;margin-top:4px">
             <input id="tgToken" type="password" placeholder="Bot Anahtarı (Token — ör: 123456789:AA…)" style="flex:2 1 220px;min-width:0" aria-label="Telegram bot anahtarı" autocomplete="off" spellcheck="false">
             <button id="tgBagla" type="button" data-ikon="bagla">Botu Bağla</button>
@@ -1028,6 +1044,8 @@
             <button id="tgSifirla" type="button" hidden>Eşleşmeyi Sıfırla</button>
             <button id="tgKaldir" type="button" class="kirmizi" hidden data-ikon="sil">Kaldır</button>
           </div>
+          <details class="gelismisKutu" id="tgGizlilik">
+          <summary>Gizlilik ve Onay Seçenekleri (hepsi varsayılan kapalı)</summary>
           <div class="satir" style="align-items:center">
             <label><input type="checkbox" id="tgYanit" disabled> Yanıt metnini de Telegram'a gönder</label>
             <span class="bilgi" style="margin:0;color:var(--y)">Dikkat (KVKK): Açıldığında asistan yanıtı Telegram üzerinden telefonunuza gider. Müvekkil gizliliği için gerekmedikçe kapalı tutun.</span>
@@ -1051,7 +1069,7 @@
             <label><input type="checkbox" id="tgKonsey" disabled> Ekip çalışmasını Telegram'dan başlat</label>
             <span class="bilgi" style="margin:0">Varsayılan KAPALI: Açıldığında telefonunuzdan tek asistan yerine tüm ekibi başlatabilirsiniz.</span>
           </div>
-          <div class="bilgi">Yeni bir bot oluşturmak için Telegram'da @BotFather'dan aldığınız bot anahtarını yukarıya yapıştırıp «Botu Bağla» düğmesine basın.</div>
+          </details>
         </details>
       </section>
       <section class="kutu" id="imapKutu">
@@ -1064,7 +1082,8 @@
         <div id="imapComposioMail" class="bilgi" hidden></div>
         <div class="mcpSonuc" id="imapSonuc" role="status" aria-live="polite"></div>
         <details class="gelismisKutu" id="imapGelismis">
-          <summary>Kurumsal E-posta Sunucu Ayarları</summary>
+          <summary>Hesap Kurulumu (E-posta, Parola ve Sunucu)</summary>
+          <ol class="bagAdim"><li>E-posta adresinizi ve parolanızı (ya da uygulama şifrenizi) girin; sunucu çoğu zaman kendiliğinden doldurulur.</li><li>«Test Et ve Bağla»ya basın: önce bağlantı denenir, başarılıysa hesap kaydedilir ve seçili asistanlara bağlanır.</li></ol>
           <div class="satir" style="align-items:center">
             <input id="imapEposta" placeholder="E-posta (ör: info@buroadi.com)" style="flex:2 1 180px;min-width:0" aria-label="IMAP e-posta adresi">
             <input id="imapKullanici" placeholder="Kullanıcı adı (boşsa e-posta)" style="flex:1 1 160px;min-width:0" aria-label="IMAP kullanıcı adı">
@@ -1082,9 +1101,7 @@
             <label><input type="checkbox" id="imapClaude" checked> Claude</label>
             <label><input type="checkbox" id="imapCodex" checked> Codex</label>
             <label><input type="checkbox" id="imapAgy" checked> Agy</label>
-            <button type="button" id="imapKaydetBtn" data-ikon="kaydet">Ayarları Kaydet</button>
-            <button type="button" id="imapTestBtn" data-ikon="onay">Bağlantıyı Test Et</button>
-            <button type="button" id="imapBaglaBtn" data-ikon="bagla">E-postayı Bağla</button>
+            <button type="button" id="imapBaglaBtn" data-ikon="bagla">Test Et ve Bağla</button>
             <button type="button" id="imapKaldirBtn" class="kirmizi" hidden data-ikon="sil">Kaldır</button>
           </div>
           <div class="bilgi">Hesap ayarları ve şifreniz yalnızca kendi bilgisayarınızda şifreli/yerel olarak saklanır.</div>
@@ -1117,8 +1134,13 @@
         </details>
       </section>
       <details class="gelismisKutu kutu" id="mcpTeknikKutu">
-        <summary>Gelişmiş Teknik Ayarlar (Harici Araçlar / MCP, Beceriler ve Sunucu)</summary>
+        <summary>Geliştirici: Harici Araçlar (MCP), Beceriler ve Servis</summary>
         <div style="display:flex;flex-direction:column;gap:14px;margin-top:8px">
+          <div class="satir" style="align-items:center;margin:0">
+            <b>Servis:</b>
+            <button id="sunucuYenidenBaslat" data-ikon="yenile" title="Arka plan servisini güvenli şekilde yeniden başlatır">Konsey Servisini Yeniden Başlat</button>
+            <label class="bilgi" style="margin:0"><input type="checkbox" id="yenidenDevam" checked> yarım kalan işler kaldığı yerden devam etsin</label>
+          </div>
           <section class="kutu" style="margin-bottom:0">
             <h2>Asistanların Araç Bağlantıları</h2>
             <div id="mcpMatris"></div>
@@ -1127,11 +1149,7 @@
             <h2>Yüklü Harici Araçlar (MCP) ve Yeni Araç Ekle</h2>
             <div class="satir" style="align-items:center;margin-bottom:8px">
               <button id="mcpYenile" data-ikon="yenile">Listeyi Yenile</button>
-              <button id="sunucuYenidenBaslat" data-ikon="yenile" title="Arka plan servisini güvenli şekilde yeniden başlatır">Konsey Servisini Yeniden Başlat</button>
-              <label class="bilgi" style="margin:0"><input type="checkbox" id="yenidenDevam" checked> yarım kalan işler kaldığı yerden devam etsin</label>
               <span class="bilgi" style="margin:0">Hızlı şablon:</span>
-              <button type="button" data-mcp-sablon="composio">Composio Connect</button>
-              <button type="button" data-mcp-sablon="imap">Yerel IMAP Mail</button>
               <button type="button" data-mcp-sablon="fs">Filesystem</button>
               <button type="button" data-mcp-sablon="pw">Playwright</button>
             </div>
@@ -2956,6 +2974,9 @@ async function sohbetleriSil(kartListesi) {
       delete konum[id];
     }
     localStorage.setItem("konseyKonum", JSON.stringify(konum));
+    shbSira = shbSiraOku();  // silinen sohbetin bekleyen sırası depoda kalmasın
+    for (const id of [...silinenSet, ...uygun.map(u => u.id)]) delete shbSira[id];
+    shbSiraKaydet();
     bagCiz();
     for (const u of uygun) seciliKartlar.delete(u.id);
     gizliKaydet();
@@ -3562,9 +3583,11 @@ function sohbetSayfaCiz(sonaKaydir = false) {
   sesliKontrol(turlar, ilgili);
 
   const panelOturum = u.id.startsWith("s:");
-  $("#shbIpucu").textContent = panelOturum
-    ? (aktifMi(u) ? "Asistan çalışıyor; yazdığınız mesaj sıraya alınır ve iş bitince kendiliğinden gönderilir." : "Aynı sohbete devam edebilirsiniz. Farklı model seçerseniz seçili modelle devam edilir.")
-    : "Mesaj yazdığınızda aynı sohbet bağlamıyla devam edilir. Farklı bir model seçerek de devam edebilirsiniz.";
+  $("#shbIpucu").textContent = aktifMi(u)
+    ? "Asistan çalışıyor; yazdığınız mesaj sıraya alınır ve iş bitince kendiliğinden gönderilir."
+    : panelOturum
+      ? "Aynı sohbete devam edebilirsiniz. Farklı model seçerseniz seçili modelle devam edilir."
+      : "Mesaj yazdığınızda aynı sohbet bağlamıyla devam edilir. Farklı bir model seçerek de devam edebilirsiniz.";
   if (u.durum === "durduruldu" && shbSira[u.id]?.length) $("#shbIpucu").textContent = "İş durduruldu; sıradaki mesajlar bekliyor. Yeni bir mesaj gönderirsen o iş bitince sıra devam eder; istemediklerini × ile çıkar.";
   const kilitli = shbGonderiyor || !!(panelOturum && !u.durdurulabilir);
   $("#shbGonder").disabled = kilitli;
@@ -4591,6 +4614,7 @@ const compHesapEtiketleri = {active:"Etkin", initiated:"Onay bekliyor", pending:
   inactive:"Pasif", disabled:"Kapalı", expired:"Süresi doldu", failed:"Başarısız", revoked:"İptal edildi"};
 
 function compHesapCiz() {
+  bagOzetCiz();
   const liste = $("#compHesapListe");
   liste.replaceChildren(...compHesapOzet.map(h => {
     const etiket = document.createElement("span");
@@ -4700,6 +4724,7 @@ window.addEventListener("focus", () => {
 
 function mcpCiz() {
   if (!mcpVeri) return;
+  bagOzetCiz();
   const comp = mcpVeri.composio || {};
   // Etiket: bağlı ✓ (kullanıma hazır) · kayıtlı, giriş gerekli · kapalı · bağlı değil · okunamadı (agy listesi zamanında gelmedi)
   const mcpEtiket = (a, c) => {
@@ -4739,6 +4764,8 @@ function mcpCiz() {
     : `${ih.eposta} · ${ih.parola_var ? "Kayıtlı, CLI bağlantısı yok" : "Parola gerekli"}`;
   $("#imapHesapDurum").style.color = imapHazir ? "var(--g)" : "var(--g2)";
   $("#imapKaldirBtn").hidden = !["claude", "codex", "agy"].some(a => im[a]?.var) && !ih.eposta;
+  const imapGel = $("#imapGelismis");
+  if (imapGel && imapGel.dataset.ilk === undefined) { imapGel.dataset.ilk = "1"; imapGel.open = !imapHazir; }
   if (mcpVeri.imap && !imapFormHazir) {
     imapFormHazir = true;
     const araclar = ih.araclar ?? (imapEtkin.length ? imapEtkin : undefined);
@@ -4817,16 +4844,8 @@ function satirlariAyir(metin, ayirici) {
 
 $("#mcpTur").onchange = () => { $("#mcpArgs").hidden = $("#mcpTur").value !== "stdio"; };
 document.querySelectorAll("[data-mcp-sablon]").forEach(b => b.onclick = () => {
-  const s = b.dataset.mcpSablon;
-  if (s === "imap") {
-    $("#imapKutu").scrollIntoView({behavior: "smooth", block: "center"});
-    $("#imapEposta").focus();
-    return;
-  }
-  if (s === "composio") {
-    $("#mcpAd").value = "composio"; $("#mcpTur").value = "http"; $("#mcpHedef").value = "https://connect.composio.dev/mcp";
-    $("#mcpArgs").value = ""; $("#mcpEk").value = "x-consumer-api-key: BURAYA_CK_ANAHTARI";
-  } else if (s === "fs") {
+  const s = b.dataset.mcpSablon;  // Composio ve kurumsal e-posta sayfanın üstündeki kendi bölümlerinden bağlanır
+  if (s === "fs") {
     $("#mcpAd").value = "filesystem"; $("#mcpTur").value = "stdio"; $("#mcpHedef").value = "npx";
     $("#mcpArgs").value = "-y @modelcontextprotocol/server-filesystem " + ((k => /\s/.test(k) ? `"${k}"` : k)(takim?.klasor || "C:\\")); $("#mcpEk").value = "";
   } else if (s === "pw") {
@@ -4909,6 +4928,7 @@ async function tgYukle() {
 }
 function tgSonuc(tur, metin) { const el = $("#tgSonuc"); el.dataset.tur = tur; el.textContent = metin; }
 function tgCiz() {
+  bagOzetCiz();
   const v = tgVeri || {};
   const r = (yazi, sinif = "") => `<span class="etiket ${sinif}">${esc(yazi)}</span>`;
   $("#tgDurumSatir").innerHTML = [
@@ -5034,7 +5054,7 @@ const imapAlanlar = {
 };
 const imapHedefler = {claude: "#imapClaude", codex: "#imapCodex", agy: "#imapAgy"};
 const imapTaslakAnahtari = "konseyImapTaslak";
-const imapDugmeler = ["#imapKaydetBtn", "#imapTestBtn", "#imapBaglaBtn", "#imapKaldirBtn"].map($);
+const imapDugmeler = ["#imapBaglaBtn", "#imapKaldirBtn"].map($);
 let imapFormHazir = false;
 
 function imapFormDoldur(d, sunucuElle) {
@@ -5133,6 +5153,7 @@ async function imapKayitYap(test) {
       await mcpYukle(false);
     }
     mcpSonuc("#imapSonuc", "tamam", test ? r.mesaj + " · Ayarlar kaydedildi." : "E-posta ayarları kaydedildi.");
+    return true;
   } catch (e) {
     mcpSonuc("#imapSonuc", "hata", e.message === "yok"
       ? "Panel sunucusunu yeniden başlatıp kaydetmeyi tekrar dene." : e.message);
@@ -5141,11 +5162,10 @@ async function imapKayitYap(test) {
   }
 }
 
-$("#imapKaydetBtn").onclick = () => imapKayitYap(false);
-$("#imapTestBtn").onclick = () => imapKayitYap(true);
-$("#imapBaglaBtn").onclick = async () => {
+$("#imapBaglaBtn").onclick = async () => {  // önce sunucuya bağlanıp dener ve kaydeder; başarılıysa asistanlara bağlar
+  if (!imapFormVerisi().araclar.length) return mcpSonuc("#imapSonuc", "hata", "✗ en az bir hedef seç (claude / codex / agy)");
+  if (!await imapKayitYap(true)) return;
   const ilk = JSON.stringify(imapFormDurumu()), v = imapFormVerisi();
-  if (!v.araclar.length) return mcpSonuc("#imapSonuc", "hata", "✗ en az bir hedef seç (claude / codex / agy)");
   const r = await mcpIstegi({sonuc: "#imapSonuc", dugmeler: imapDugmeler, araclar: v.araclar, ad: "IMAP MCP", yol: "/api/imap-bagla", veri: v});
   if (r) imapKayitTamam(ilk, v.parola);
 };
@@ -5165,8 +5185,37 @@ $("#imapKaldirBtn").onclick = async () => {
   } catch (e) { mcpSonuc("#imapSonuc", "hata", "✗ " + e.message); }
 };
 
+// Sayfa üstündeki özet kartları: her servis için tek satır durum ve tek düğme (Bağla / Yönet).
+function bagOzetCiz() {
+  const comp = mcpVeri?.composio, im = mcpVeri?.imap, ih = im?.hesap || {};
+  const etkin = o => ["claude", "codex", "agy"].filter(a => o?.[a]?.etkin);
+  const compHesap = compHesapOzet.filter(h => h.durum === "active").length;
+  const durumlar = {
+    comp: !mcpVeri ? null : etkin(comp).length ? [true, compHesap ? `Bağlı · ${compHesap} hesap` : `Bağlı (${etkin(comp).join(", ")})`] : [false, "Bağlı değil"],
+    imap: !mcpVeri ? null : ih.eposta && ih.parola_var && etkin(im).length ? [true, `Bağlı · ${ih.eposta}`] : [false, ih.eposta ? "Kurulum tamamlanmadı" : "Bağlı değil"],
+    tg: !tgVeri ? null : tgVeri.bagli && tgVeri.eslesti ? [true, `Bağlı · @${tgVeri.bot_kullanici || "bot"}`] : [false, tgVeri.bagli ? "Eşleştirme bekliyor" : "Bağlı değil"],
+    obs: !obsVeri ? null : obsVeri.bagli ? [true, `Bağlı · ${obsVeri.vault_ad || "kasa"}`] : [false, "Kasa seçilmedi"],
+  };
+  for (const [ad, d] of Object.entries(durumlar)) {
+    const kart = document.querySelector(`.bagKart[data-bag="${ad}"]`);
+    if (!kart) continue;
+    kart.classList.toggle("bagli", !!d?.[0]);
+    kart.querySelector(".bagDurum").textContent = d ? (d[0] ? "✓ " : "") + d[1] : "Denetleniyor…";
+    kart.querySelector("button").textContent = d?.[0] ? "Yönet" : "Bağla";
+  }
+}
+const BAG_HEDEF = {comp: ["#compKutu", "#compGelismis"], imap: ["#imapKutu", "#imapGelismis"], tg: ["#tgKutu", "#tgGelismis"], obs: ["#obsidianKutu", "#obsGelismis"]};
+$("#bagOzet")?.addEventListener("click", e => {
+  const b = e.target.closest("[data-bag-git]");
+  const [kutu, ayar] = BAG_HEDEF[b?.dataset.bagGit] || [];
+  if (!kutu) return;
+  if (!b.closest(".bagKart").classList.contains("bagli")) $(ayar).open = true;  // bağlı değilse kurulum adımları açık gelsin
+  $(kutu).scrollIntoView({behavior: "smooth", block: "start"});
+});
+
 let obsVeri = null, obsAraTimer = null;
 function obsidianCiz() {
+  bagOzetCiz();
   const satir = $("#obsDurumSatir"), bilgi = $("#obsOzetBilgi"), liste = $("#obsNotListe");
   if (!satir || !liste) return;
   if (!obsVeri) {
