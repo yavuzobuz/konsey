@@ -4705,6 +4705,7 @@ function compOturumCiz() {
     $(`#compGiris-${a}`).hidden = !(c?.etkin && c.connect) || ["oauth", "anahtar"].includes(compOturumlar.get(a));
   }
   $("#compOturumKontrol").hidden = !araclar.some(a => comp[a]?.etkin && comp[a].connect);
+  bagOzetCiz();
 }
 
 async function compOturumKontrol(tekrar = false) {
@@ -4764,7 +4765,6 @@ function mcpCiz() {
   $("#compAnahtarDurum").textContent = ak.var ? `✓ Bağlantı anahtarı kayıtlı (${ak.maske}, ${ak.kaynak})` : "ℹ API anahtarı isteğe bağlı (yalnızca özel anahtar kullanıyorsanız girin)";
   $("#compAnahtarDurum").style.color = ak.var ? "var(--g)" : "var(--g2)";
   $("#compKaldir").hidden = !["claude", "codex", "agy"].some(a => comp[a]?.var);
-  bagAyar("#compGelismis", ["claude", "codex", "agy"].some(a => comp[a]?.etkin));
   if (!bagAsistanHazir && (mcpVeri.composio || mcpVeri.imap)) {
     const im0 = mcpVeri.imap || {};
     const bagli = ["claude", "codex", "agy"].filter(a => comp[a]?.etkin || im0[a]?.etkin);
@@ -5151,35 +5151,27 @@ function imapKayitTamam(ilk, parola) {
   if ($("#imapParola").value === parola) $("#imapParola").value = "";
 }
 
-async function imapKayitYap(test) {
-  const ilk = JSON.stringify(imapFormDurumu()), v = imapFormVerisi();
+// Yalnız bağlantıyı dener, hiçbir şey kaydetmez: kaydetme ve geri alma imap-bagla'da.
+async function imapDene(v) {
   imapDugmeler.forEach(b => { b.disabled = true; });
-  mcpSonuc("#imapSonuc", "bekle", test ? "IMAP sunucusuna bağlanılıyor…" : "E-posta ayarları kaydediliyor…");
+  mcpSonuc("#imapSonuc", "bekle", "IMAP sunucusuna bağlanılıyor…");
   try {
-    const r = await post(test ? "/api/imap-test" : "/api/imap-kaydet", {...v, kaydet: test});
-    if (!r.hesap) throw new Error("Panel sunucusunu yeniden başlatıp kaydetmeyi tekrar dene.");
-    imapKayitTamam(ilk, v.parola);
-    if (mcpVeri?.imap) {
-      mcpVeri.imap.hesap = r.hesap;
-      mcpCiz();
-    } else {
-      await mcpYukle(false);
-    }
-    mcpSonuc("#imapSonuc", "tamam", test ? r.mesaj + " · Ayarlar kaydedildi." : "E-posta ayarları kaydedildi.");
+    const r = await post("/api/imap-test", {...v, kaydet: false});
+    mcpSonuc("#imapSonuc", "tamam", r.mesaj);
     return true;
   } catch (e) {
     mcpSonuc("#imapSonuc", "hata", e.message === "yok"
-      ? "Panel sunucusunu yeniden başlatıp kaydetmeyi tekrar dene." : e.message);
+      ? "Panel sunucusunu yeniden başlatıp tekrar dene." : e.message);
   } finally {
     imapDugmeler.forEach(b => { b.disabled = false; });
   }
 }
 
-$("#imapTestBtn").onclick = () => imapKayitYap(true);  // kayıtlı parola boşsa sunucu kayıtlıyı kullanır
-$("#imapBaglaBtn").onclick = async () => {  // önce sunucuya bağlanıp dener ve kaydeder; başarılıysa asistanlara bağlar
-  if (!imapFormVerisi().araclar.length) return mcpSonuc("#imapSonuc", "hata", "✗ sayfanın üstünden en az bir asistan seç (Claude / Codex / Agy)");
-  if (!await imapKayitYap(true)) return;
+$("#imapTestBtn").onclick = () => imapDene(imapFormVerisi());  // kayıtlı hesapta parola boşsa sunucu kayıtlıyı kullanır
+$("#imapBaglaBtn").onclick = async () => {  // önce dener; başarılıysa sunucu kaydedip asistanlara bağlar (olmazsa eski hesaba döner)
   const ilk = JSON.stringify(imapFormDurumu()), v = imapFormVerisi();
+  if (!v.araclar.length) return mcpSonuc("#imapSonuc", "hata", "✗ sayfanın üstünden en az bir asistan seç (Claude / Codex / Agy)");
+  if (!await imapDene(v)) return;
   const r = await mcpIstegi({sonuc: "#imapSonuc", dugmeler: imapDugmeler, araclar: v.araclar, ad: "IMAP MCP", yol: "/api/imap-bagla", veri: v});
   if (r) imapKayitTamam(ilk, v.parola);
 };
@@ -5199,17 +5191,31 @@ $("#imapKaldirBtn").onclick = async () => {
   } catch (e) { mcpSonuc("#imapSonuc", "hata", "✗ " + e.message); }
 };
 
+// comp.giris yalnız "API anahtarı yok" demek; gerçek giriş durumu compOturumlar'da. null = denetleniyor.
+function compKartDurumu() {
+  if (!mcpVeri) return null;
+  const comp = mcpVeri.composio || {};
+  const etkin = ["claude", "codex", "agy"].filter(a => comp[a]?.etkin);
+  if (!etkin.length) return [false, "Bağlı değil"];
+  const hesap = compHesapOzet.filter(h => h.durum === "active").length;
+  if (hesap) return [true, `Bağlı · ${hesap} hesap`];
+  const oturum = etkin.map(a => comp[a].connect ? compOturumlar.get(a) || "bekle" : "");
+  if (oturum.some(o => o === "oauth" || o === "anahtar")) return [true, `Bağlı (${etkin.join(", ")})`];
+  if (oturum.includes("bekle")) return null;
+  return oturum.includes("giris") ? [false, "Giriş bekliyor"] : [true, "Kayıtlı · giriş doğrulanmadı"];
+}
+
 // Sayfa üstündeki özet kartları: her servis için tek satır durum ve tek düğme (Bağla / Yönet).
 function bagOzetCiz() {
   const comp = mcpVeri?.composio, im = mcpVeri?.imap, ih = im?.hesap || {};
   const etkin = o => ["claude", "codex", "agy"].filter(a => o?.[a]?.etkin);
-  const compHesap = compHesapOzet.filter(h => h.durum === "active").length;
   const durumlar = {
-    comp: !mcpVeri ? null : etkin(comp).length ? [true, compHesap ? `Bağlı · ${compHesap} hesap` : `Bağlı (${etkin(comp).join(", ")})`] : [false, "Bağlı değil"],
+    comp: compKartDurumu(),
     imap: !mcpVeri ? null : ih.eposta && ih.parola_var && etkin(im).length ? [true, `Bağlı · ${ih.eposta}`] : [false, ih.eposta ? "Kurulum tamamlanmadı" : "Bağlı değil"],
     tg: !tgVeri ? null : tgVeri.bagli && tgVeri.eslesti ? [true, `Bağlı · @${tgVeri.bot_kullanici || "bot"}`] : [false, tgVeri.bagli ? "Eşleştirme bekliyor" : "Bağlı değil"],
-    obs: !obsVeri ? null : obsVeri.bagli ? [true, `Bağlı · ${obsVeri.vault_ad || "kasa"}`] : [false, "Kasa seçilmedi"],
+    obs: !obsVeri ? (obsHata ? [false, "Durum alınamadı"] : null) : obsVeri.bagli ? [true, `Bağlı · ${obsVeri.vault_ad || "kasa"}`] : [false, "Kasa seçilmedi"],
   };
+  if (durumlar.comp) bagAyar("#compGelismis", durumlar.comp[0]);
   for (const [ad, d] of Object.entries(durumlar)) {
     const kart = document.querySelector(`.bagKart[data-bag="${ad}"]`);
     if (!kart) continue;
@@ -5240,7 +5246,7 @@ $("#bagOzet")?.addEventListener("click", e => {
   $(kutu).scrollIntoView({behavior: "smooth", block: "start"});
 });
 
-let obsVeri = null, obsAraTimer = null;
+let obsVeri = null, obsAraTimer = null, obsHata = false;
 function obsidianCiz() {
   bagOzetCiz();
   const satir = $("#obsDurumSatir"), bilgi = $("#obsOzetBilgi"), liste = $("#obsNotListe");
@@ -5298,6 +5304,7 @@ async function obsidianYukle(ara) {
     obsidianCiz();
   } catch (e) {
     mcpSonuc("#obsSonuc", "hata", "✗ " + e.message);
+    obsHata = true; bagOzetCiz();
   }
 }
 async function obsidianKaydetIslem(baslik, icerik, kaynak) {
