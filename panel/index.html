@@ -455,6 +455,8 @@
   #docSecimCubuk { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding:4px 8px; margin-top:2px; border:1px solid var(--g2); background:rgba(0,30,12,.9); font-size:12px; color:var(--w); }
   #docSecimOzet { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 8px; border:1px dashed var(--g2); background:rgba(0,22,8,.85); font-size:11.5px; color:var(--w); }
   .docPanelKutu { padding-top:5px; border-top:1px dashed var(--g3); }
+  #docKasaKutu { max-height:45vh; overflow:auto; }  /* editör sabit yükseklikte: panel yazı alanını ezmesin */
+  #obsNotListe { max-height:18vh; min-height:90px; }
   .docAiKutu { display:flex; flex-direction:column; gap:6px; }
   .docAiHizli { padding:2px 7px; font-size:11px; }
   .docAlan { position:relative; flex:1; min-height:0; padding:12px 12px 24px; background:rgba(0,10,4,.7); border:1px solid var(--g3); border-top:none; overflow:auto; }
@@ -1010,7 +1012,7 @@
         </div>
         <div class="bilgi" id="compOturumNot" role="status"></div>
         <div class="mcpSonuc" id="compSonuc" role="status" aria-live="polite"></div>
-        <details class="gelismisKutu" id="compGelismis" data-kurulum="Kurulum: Gmail / Outlook / Takvim bağla" data-ayar="Ayarlar (asistan seçimi, isteğe bağlı anahtar)">
+        <details class="gelismisKutu" id="compGelismis" data-kurulum="Kurulum: Gmail / Outlook / Takvim bağla" data-ayar="Ayarlar (isteğe bağlı anahtar)">
           <summary>Kurulum: Gmail / Outlook / Takvim bağla</summary>
           <ol class="bagAdim"><li>Sayfanın üstünde asistanları seçip «Bağlantıyı Kaydet»e basın.</li><li>Yukarıda çıkan «… ile Giriş Yap» düğmesiyle tarayıcıda hesabınızı onaylayın.</li><li>«Hesapları Yenile» ile bağlı hesabınızı görün.</li></ol>
           <div class="modOzet" id="compDurumSatir" style="margin-bottom:8px"></div>
@@ -1092,7 +1094,7 @@
         </div>
         <div id="imapComposioMail" class="bilgi" hidden></div>
         <div class="mcpSonuc" id="imapSonuc" role="status" aria-live="polite"></div>
-        <details class="gelismisKutu" id="imapGelismis" data-kurulum="Kurulum: kurumsal e-posta hesabını bağla" data-ayar="Ayarlar (e-posta, parola, sunucu, asistan seçimi)">
+        <details class="gelismisKutu" id="imapGelismis" data-kurulum="Kurulum: kurumsal e-posta hesabını bağla" data-ayar="Ayarlar (e-posta, parola, sunucu)">
           <summary>Kurulum: kurumsal e-posta hesabını bağla</summary>
           <ol class="bagAdim"><li>E-posta adresinizi ve parolanızı (ya da uygulama şifrenizi) girin; sunucu çoğu zaman kendiliğinden doldurulur.</li><li>«Test Et ve Bağla»ya basın: önce bağlantı denenir, başarılıysa hesap kaydedilir ve seçili asistanlara bağlanır.</li></ol>
           <div class="satir" style="align-items:center">
@@ -1380,7 +1382,6 @@
           </div>
         </div>
         <div id="docKasaKutu" class="docPanelKutu" hidden>
-        <div class="bilgi" style="margin-top:0;margin-bottom:8px">Beyin / Obsidian kasanızdaki notları arayın, «Editöre Al» ile buraya açın; editördeki metni araç çubuğundaki «Obsidian» düğmesiyle kasaya kaydedin.</div>
         <div class="modOzet" id="obsDurumSatir"></div>
         <div class="satir" style="align-items:center;margin:8px 0">
           <button type="button" id="obsAcBtn" data-ikon="bagla">Obsidian'da Aç</button>
@@ -1391,7 +1392,7 @@
         <div class="satir" style="margin-bottom:8px">
           <input id="obsAra" placeholder="Beynim kasasında not ara… (ör: kvkk, karar, kural)" style="flex:1 1 220px;min-width:0" aria-label="Obsidian not ara">
         </div>
-        <div id="obsNotListe" class="modListe" style="max-height:300px;overflow:auto"></div>
+        <div id="obsNotListe" class="modListe"></div>
         <div class="mcpSonuc" id="obsSonuc" role="status" aria-live="polite"></div>
         <details class="gelismisKutu" id="obsGelismis" style="margin-top:8px" data-kurulum="Kurulum: Obsidian kasa klasörünü seç" data-ayar="Ayarlar (kasa ve kayıt klasörü)">
           <summary>Kurulum: Obsidian kasa klasörünü seç</summary>
