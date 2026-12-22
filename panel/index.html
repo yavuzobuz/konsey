@@ -1757,31 +1757,46 @@ const dikteDurdur = () => {
   try { k.rec.stop(); } catch {}
   if (k.bekle) k.bitir(); // yeniden başlatma beklerken onend gelmez
 };
-async function dikte(hedef, dugme) {
-  if (dikteAktif) return dikteDurdur(); // aç/kapa
+// soz verilirse (sesli sohbet): biten her cümle kutuya yazılmaz, soz'a gider; verilmezse dikte.
+async function dikte(hedef, dugme, soz) {
+  if (dikteAktif) {
+    const eski = dikteAktif;
+    if (eski.dugme === dugme) return dikteDurdur(); // aç/kapa
+    eski.dur = true; try { eski.rec.abort(); } catch {} eski.bitir(); // öbür kipe geç
+  }
   const SR =window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return durum("Bu tarayıcı dikteyi desteklemiyor (Edge ya da Chrome gerekir)", true);
   if (localStorage.getItem("konseyDikteOnay") !== "1") {
-    if (!await onayModal("Dikte, sesini tarayıcının konuşma tanıma servisine (Edge: Microsoft, Chrome: Google) gönderir.\nKişisel veri / KVKK kapsamındaki bilgileri dikte etme.", {baslik: "// DİKTE — GİZLİLİK", onayYazi: "ANLADIM, BAŞLAT"})) return;
+    if (!await onayModal((soz ? "Sesli sohbette söylediğin her cümle onay beklemeden asistana gönderilir.\n" : "") + "Dikte, sesini tarayıcının konuşma tanıma servisine (Edge: Microsoft, Chrome: Google) gönderir.\nKişisel veri / KVKK kapsamındaki bilgileri dikte etme.", {baslik: "// DİKTE — GİZLİLİK", onayYazi: "ANLADIM, BAŞLAT"})) return;
     localStorage.setItem("konseyDikteOnay", "1");
   }
   if (dikteAktif) return; // onay beklerken başka dikte başlamış olabilir
   const etiket = dugme.textContent, erisimEtiketi = dugme.getAttribute("aria-label");
-  const k = dikteAktif = {rec: null, hata: false, dur: false, bitti: false, bekle: false, sonuc: false, sessiz: 0, yt: 0};
+  const ikon = dugme.dataset.ikon;
+  const k = dikteAktif = {soz, dugme, rec: null, hata: false, dur: false, bitti: false, bekle: false, sonuc: false, sessiz: 0, yt: 0};
   const alan = hedef.closest?.("section, .cekSohbet, .docAiKutu")?.querySelector(".dikteDurum"); // hedef kutunun altındaki görünür durum satırı
   let zt = 0, silZt = 0;
   const yaz = (m, hata) => { durum(m, hata); if (!alan) return; clearTimeout(silZt); alan.textContent = m; alan.style.color = hata ? "var(--r)" : ""; };
   const bitir = k.bitir = (m, h) => {
-    if (k.bitti) return; k.bitti = true; clearTimeout(zt); clearTimeout(k.yt);
+    if (k.bitti) return; k.bitti = true; clearTimeout(zt); clearTimeout(k.yt); clearTimeout(tz); kutuyaBirak();
+    if (soz && k.hata) { localStorage.setItem("konseySesliSohbet", "0"); sesliDugmeCiz(); }  // mikrofon açılamadıysa kip de kapanır
     if (dikteAktif === k) dikteAktif = null;
-    dugme.dataset.ikon = "mikrofon";
+    dugme.dataset.ikon = ikon;
     if (erisimEtiketi) dugme.setAttribute("aria-label", erisimEtiketi);
     dugme.textContent = etiket; dugme.classList.remove("dikteAcik");
     if (alan) delete alan.dataset.ikon;
     if (m) yaz(m, h); else if (!k.hata) { yaz("dikte durdu"); silZt = setTimeout(() => { if (alan) alan.textContent = ""; }, 4000); }
   };
   // ardışık sonuçsuz döngü sayısı; sonra durur (sonsuz yeniden başlatma koruması). Sesli sohbette cevap beklenirken uzun sessizlik olağan: daha uzun dinler
-  const SESSIZ_LIMIT = sesliAcik() ? 40 : 3;
+  const SESSIZ_LIMIT = soz ? 200 : 3;
+  // sesli sohbet: tarayıcı her duraklamada ayrı parça verir; 1,5 sn sessizliğe kadar birleştirilir, yoksa cümle bölünür
+  let tampon = "", tz = 0, tamponSohbet = null;
+  const kutuyaBirak = () => { if (!tampon) return; hedef.value = [hedef.value.trim(), tampon].filter(Boolean).join(" "); tampon = ""; };
+  const bosalt = () => {
+    if (shbAktifId !== tamponSohbet) return kutuyaBirak();  // sohbet değişti: gönderme
+    if (shbGonderiyor && !sesKomutu(tampon)) { tz = setTimeout(bosalt, 500); return; }
+    const m = tampon; tampon = ""; if (m) soz(m);
+  };
   const yeni = () => {
     const rec = new SR(); k.rec = rec;
     rec.lang = "tr-TR"; rec.continuous = true; rec.interimResults = true;
@@ -1792,10 +1807,12 @@ async function dikte(hedef, dugme) {
         const s = e.results[i][0].transcript;
         if (!e.results[i].isFinal) { gecici += s; continue; }
         if (!s.trim() || yankiMi(s)) continue;  // hoparlörden okunan cevap mikrofona dönerse yazılmaz
+        if (soz) { if (!tampon) tamponSohbet = shbAktifId; tampon = [tampon, s.trim()].filter(Boolean).join(" "); continue; }
         hedef.value += (hedef.value && !/\s$/.test(hedef.value) ? " " : "") + s.trim();
         hedef.dispatchEvent(new Event("input", {bubbles: true}));
       }
-      yaz(gecici && !yankiMi(gecici) ? gecici : "Dinliyor… konuş");
+      if (tampon) { clearTimeout(tz); tz = setTimeout(bosalt, 1500); }  // ara sonuç da süreyi uzatır
+      yaz(gecici && !yankiMi(gecici) ? gecici : tampon || "Dinliyor… konuş");
     };
     rec.onstart = rec.onaudiostart = () => { clearTimeout(zt); if (!k.hata) yaz("Dinliyor… konuş"); };
     rec.onerror = e => {
@@ -1900,7 +1917,7 @@ function sesSoyle(metin, kes = false) {
     ss.addEventListener("voiceschanged", devam, {once: true}); setTimeout(devam, 1500);
     return;
   }
-  if (kes) { ss.cancel(); sesOkunan = ""; }
+  if (kes) ss.cancel();  // sesOkunan silinmez: kesilen okumanın geç gelen yankısı komut olarak gitmesin
   sesOkunan = (sesOkunan + " " + metin).slice(-4000);
   if (!sesSecili) sesSec();
   if (!sesSecili && !sesUyarildi && ss.getVoices().length) { sesUyarildi = true; durum("Türkçe seslendirme sesi yok: okuma varsayılan sesle yapılıyor", true); }
@@ -1920,7 +1937,7 @@ function sesliDugmeCiz() {
   const d = $("#shbSesli"); if (!d) return;
   const acik = sesliAcik();
   d.setAttribute("aria-pressed", String(acik));
-  d.title = acik ? "Sesli sohbet açık: cevaplar kendiliğinden okunur (kapatmak için tıkla)" : "Sesli sohbet: cevaplar kendiliğinden okunsun";
+  d.title = acik ? "Sesli sohbet açık: söylediğin doğrudan gönderilir, cevaplar okunur (mikrofon durmuşsa tıkla yeniden dinler)" : "Sesli sohbet: konuş, doğrudan gönderilsin; cevaplar okunsun (yalnız yazdırmak için mikrofon düğmesi)";
 }
 const SES_ALINDI = {takim: ["Anladım, konseyi işe alıyorum.", "Tamam, konseyi topluyorum."], tek: ["Anladım, araştırmaya başlıyorum.", "Tamam, hemen bakıyorum."], devam: ["Anladım, devam ediyorum.", "Tamam, üzerinde çalışıyorum."]};
 function sesAlindi(tur, id) {
@@ -2371,7 +2388,8 @@ function hataAcikla(ham) {
     {t: /durdurulamadı|çalışmıyor|aktif değil|oturum.*bulunamadı/i, b: "İşlem zaten tamamlanmış veya durmuş", a: "Durdurmak istediğiniz görev artık arka planda çalışmıyor.", c: "Ekran birkaç saniye içinde otomatik güncellenir; gerekirse sayfayı yenileyin."},
     {t: /okunamadı|bozuk|şifreli|dönüştür/i, b: "Belge okunamadı", a: "Seçilen dosya şifreli, bozuk veya okunamayan biçimde olabilir.", c: "Dosyayı Word (.docx) veya PDF olarak yeniden kaydedip tekrar ekleyin."},
     {t: /seslendirme sesi/i, b: "Türkçe okuma sesi yok", a: "Tarayıcıda Türkçe seslendirme sesi bulunmadığı için cevaplar varsayılan sesle okunuyor.", c: "Paneli Edge'de açın ya da Windows Ayarlar → Saat ve dil → Konuşma bölümünden Türkçe ses ekleyin."},
-    {t: /mikrofon|not-allowed|dikte|konuşma/i, b: "Mikrofon erişimi gerekiyor", a: "Sesle yazdırma için tarayıcı mikrofon izni kapalı veya mikrofon bulunamıyor.", c: "Pencere adres çubuğundaki mikrofon simgesinden izin verin ve Windows Ses Ayarlarını kontrol edin."},
+    {t: /konuşma servisi|dikte servisine|Dikte (başlamadı|başlatılamadı|yeniden)/i, b: "Konuşma tanıma başlamadı", a: "Mikrofon ya da tarayıcının konuşma tanıma servisi yanıt vermedi.", c: "Düğmeye bir kez daha basın. Sürerse internet bağlantısını ve Windows Ayarlar → Gizlilik → Konuşma ayarını kontrol edin."},
+    {t: /mikrofon|not-allowed/i, b: "Mikrofon erişimi gerekiyor", a: "Sesle yazdırma için tarayıcı mikrofon izni kapalı veya mikrofon bulunamıyor.", c: "Pencere adres çubuğundaki mikrofon simgesinden izin verin ve Windows Ses Ayarlarını kontrol edin."},
     {t: /dosya veya klasör bulunamadı|bulunamadı/i, b: "Seçilen dosya veya klasör bulunamadı", a: "Belirtilen yolda geçerli bir dosya veya klasör yok.", c: "'Dosya' veya 'Klasör' düğmesini kullanarak bilgisayardan doğrudan seçim yapın."},
     {t: /görev.*boş|metni boş|mesaj/i, b: "Görev veya mesaj metni boş", a: "Asistana gönderilecek bir talimat yazılmadı.", c: "Yapılmasını istediğiniz işi yazıp tekrar gönderin."},
   ];
@@ -3155,6 +3173,7 @@ addEventListener("load", ustBoyGuncelle);
 if (ustEl && typeof ResizeObserver !== "undefined") new ResizeObserver(ustBoyGuncelle).observe(ustEl);
 
 function gorunumAyarla(g) {
+  if (dikteAktif?.soz && g !== "sohbet") dikteDurdur();  // başka ekrana geçilince konuşma komut olarak gitmesin
   gorunum = GECERLI_GORUNUMLER.includes(g) ? g : "kart";
   localStorage.setItem("konseyGorunum", gorunum);
   $("#pano").hidden = gorunum !== "kart";
@@ -3697,10 +3716,37 @@ $("#shbKlasorEkBtn")?.addEventListener("click", async () => {
 });
 $("#shbDikte")?.addEventListener("click", e => dikte($("#shbMetin"), e.currentTarget));
 sesliDugmeCiz();
+// Sesli sohbet: söylenen doğrudan gider. "Onaylıyorum"/"reddediyorum" bekleyen canlı onayı yanıtlar (yalnız cümlenin tamamı buysa).
+const SES_ONAY_KALIP = {kabul: /^((evet|tamam) )?(onaylıyorum|onayla|onay veriyorum|izin veriyorum|kabul ediyorum)$/, ret: /^(hayır )?(reddediyorum|reddet|onaylamıyorum|izin vermiyorum)$/};
+const sesKomutu = m => { const t = sesKelimeler(m).join(" "); return SES_ONAY_KALIP.kabul.test(t) ? "kabul" : SES_ONAY_KALIP.ret.test(t) ? "ret" : null; };
+async function sesliSoz(metin) {
+  const karar = sesKomutu(metin);
+  if (karar) {
+    const dugmeler = $("#shbOnayKutu").hidden ? [] : $("#shbOnayKutu").querySelectorAll(`button[data-onay-karar="${karar}"]`);
+    if (dugmeler.length === 1) {
+      if (karar === "kabul" && /kişisel verilere erişebilir/.test(dugmeler[0].closest(".onayOge")?.textContent || "")) sesSoyle("Bu araç kişisel veriye erişebilir, ekrandan onayla.");
+      return dugmeler[0].click();
+    }
+    if (dugmeler.length) return sesSoyle("Birden fazla onay bekliyor, ekrandan seç.");
+    const tum = son ? [...son.uyeler, ...(son.oturumlar || [])] : [], u = tum.find(x => x.id === shbAktifId);
+    if (u && shbIlgiliKayitlar([u], new Map(tum.map(x => [x.id, x]))).some(izinBekliyorMu)) return sesSoyle("Bu izni ekrandaki düğmeden vermen gerekiyor.");
+  }
+  const kutu = $("#shbMetin"), taslak = kutu.value.trim();
+  if (shbGonderiyor) { kutu.value = [taslak, metin].filter(Boolean).join(" "); return durum("Önceki mesaj gidiyor; söylediğin yazı kutusunda bekliyor.", true); }
+  kutu.value = metin;
+  const gidiyor = shbGonder();  // kutuyu ilk await'ten önce okur
+  await gidiyor;
+  kutu.value = [kutu.value.trim(), taslak].filter(Boolean).join(" ");  // yazılmakta olan taslak korunur; gönderilemeyen söz kutuda kalır
+}
+const sesliDinle = () => dikte($("#shbMetin"), $("#shbSesli"), sesliSoz);
 $("#shbSesli")?.addEventListener("click", async () => {
   if (!window.speechSynthesis) return durum("Bu tarayıcı sesli okumayı desteklemiyor (Edge önerilir)", true);
-  if (sesliAcik()) { localStorage.setItem("konseySesliSohbet", "0"); speechSynthesis.cancel(); }
-  else { if (!await sesOnay()) return; localStorage.setItem("konseySesliSohbet", "1"); sesSoyle("Sesli sohbet açık.", true); }
+  const dinliyor = dikteAktif?.dugme === $("#shbSesli");
+  if (sesliAcik() && dinliyor) { localStorage.setItem("konseySesliSohbet", "0"); speechSynthesis.cancel(); dikteDurdur(); }
+  else {  // kapalıydı, ya da açık ama mikrofon durmuştu (sayfa yenileme, uzun sessizlik): dinlemeye başla
+    if (!await sesOnay()) return;
+    localStorage.setItem("konseySesliSohbet", "1"); sesSoyle("Sesli sohbet açık, söylediklerin doğrudan gönderilir.", true); sesliDinle();
+  }
   sesliDugmeCiz();
 });
 $("#shbMesajlar")?.addEventListener("click", async e => {
@@ -3761,7 +3807,7 @@ function shbSiraIsle() {  // her yoklamadan sonra: açık sohbetin işi bittiyse
 
 async function shbGonder(sirali) {
   if (shbGonderiyor) return;
-  if (!sirali && !sesliAcik()) dikteDurdur();  // sesli sohbette mikrofon açık kalır: cevap okunurken sıradaki mesaj dikte edilebilir
+  if (!sirali && dikteAktif && !dikteAktif.soz) dikteDurdur();  // gönderince dikte durur; sesli sohbet dinlemeyi sürdürür
   const mesaj = sirali ? String(sirali.mesaj || "") : $("#shbMetin").value.trim();
   const ekler = sirali ? (sirali.ekler || []) : shbEkler, mdCevir = sirali ? !!sirali.md : !!ekMdCevirEl?.checked;
   if (!mesaj && !ekler.length) return durum("Lütfen mesajınızı yazın veya dosya ekleyin.", true);
