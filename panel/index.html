@@ -4389,8 +4389,7 @@ function onayPanelCiz(durumVerisi) {
   const yeniler = new Map([...istekler].filter(([kimlik]) => !oncekiOnaylar.has(kimlik)));
   oncekiOnaylar = new Set(istekler.keys());
   bekleyenOnaylar = istekler;
-  const acikSohbetteMi = ([, {oturum}]) => gorunum === "sohbet" && shbAktifId && onayKokId(oturum.id) === onayKokId(shbAktifId);
-  if (yeniler.size && ![...yeniler].some(acikSohbetteMi)) onaySohbetineGit(yeniler);
+  if (yeniler.size) durum("Bir sohbet iznini bekliyor: kırmızı noktalı sohbeti ya da «İzinler»i aç.");  // ekran değiştirilmez; kullanıcı açana kadar bekler
 }
 
 function onayKutuCiz(u) {
