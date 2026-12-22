@@ -584,6 +584,10 @@
   .shbOge .nokta[data-d="kesildi"] { background:#8a8a8a; }
   @keyframes hafifYanip { 50% { opacity:.3; } }
   @media (prefers-reduced-motion:reduce) { .shbOge .nokta { animation:none !important; } }
+  .shbOgeAlt { flex:none; font-size:11px; color:var(--g2); padding:0 5px; border-radius:4px; cursor:pointer; }
+  .shbOgeAlt:hover, .shbOgeAlt:focus-visible { background:var(--g3); color:var(--w); }
+  .shbAltListe { display:flex; flex-direction:column; gap:2px; margin:0 0 2px 11px; padding-left:8px; border-left:1px solid var(--g3); }
+  .shbOge.alt { font-size:12px; }
   .shbOgeAd { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .shbOgeSure { font-size:11px; color:var(--g2); flex:none; }
   .shbOgeSil { display:none; flex:none; font-size:15px; line-height:1; padding:0 5px; border-radius:4px; color:var(--g2); cursor:pointer; }
@@ -3540,6 +3544,10 @@ function shbNoktaDurumu(u, harita) {
   return sonSatir.includes("?") ? "soru" : "bitti";  // shortcut: "cevabını bekliyor" = cevabın son satırında soru var
 }
 
+const shbAltSecim = new Map();  // kök -> kullanıcının açık/kapalı seçimi; seçim yoksa alt iş sürüyorsa, izin bekliyorsa ya da seçiliyse açık
+const shbAltAcik = (kok, cocuklar) => shbAltSecim.has(kok) ? shbAltSecim.get(kok)
+  : cocuklar.some(c => aktifMi(c) || izinBekliyorMu(c) || c.id === shbAktifId);
+
 function sohbetSayfaCiz(sonaKaydir = false) {
   if (!$("#sohbetSayfa")) return;
   shbSecicileriHazirla();
@@ -3564,34 +3572,51 @@ function sohbetSayfaCiz(sonaKaydir = false) {
     if (kok) gorulenKokler.add(kok);
     tum.push(u);
   }
-  const calisanlar = tum.filter(aktifMi);
-  const gecmis = tum.filter(u => !aktifMi(u));
+  // alt sohbetler ana sohbetin altında açılır listede: en üst karta göre gruplanır; aynı konuşmanın devam kartı (aynı kök) alt sayılmaz
+  const anaKok = x => shbKokAnahtar(kayitHarita.get(onayKokId(x.id)) || x, kayitHarita);
+  const altSohbetler = new Map();
+  for (const x of adaylar.concat(tumKayitlar)) {
+    if (!x.ust || !kayitHarita.has(x.ust)) continue;
+    const ana = anaKok(x), kendi = shbKokAnahtar(x, kayitHarita);
+    if (ana === kendi) continue;
+    if (!altSohbetler.has(ana)) altSohbetler.set(ana, new Map());
+    if (!altSohbetler.get(ana).has(kendi)) altSohbetler.get(ana).set(kendi, x);
+  }
+  const listedeKok = new Set(tum.map(u => shbKokAnahtar(u, kayitHarita)));
+  const ustler = tum.filter(u => !(u.ust && kayitHarita.has(u.ust) && anaKok(u) !== shbKokAnahtar(u, kayitHarita) && listedeKok.has(anaKok(u))));
+  const altlari = u => [...(altSohbetler.get(shbKokAnahtar(u, kayitHarita))?.values() || [])];
+  const suruyor = u => aktifMi(u) || altlari(u).some(aktifMi);
+  const calisanlar = ustler.filter(suruyor);
+  const gecmis = ustler.filter(u => !suruyor(u));
   const aktifU = shbAktifId ? kayitHarita.get(shbAktifId) : null;
   const aktifKok = aktifU ? shbKokAnahtar(aktifU, kayitHarita) : "";
 
-  const ogeHtml = u => {
+  const ogeHtml = (u, alt = false) => {
     const nd = shbNoktaDurumu(u, kayitHarita);
     const t = sure((aktifMi(u) ? simdi : (u.bitis || u.guncel || u.basla)) - u.basla);
     const ad = sohbetAdi(u) || u.uye || u.id;
     const seciliOge = shbAktifId === u.id || (u.zincir || []).includes(shbAktifId) || (aktifKok && shbKokAnahtar(u, kayitHarita) === aktifKok);
-    return `<button type="button" class="shbOge${seciliOge ? " aktif" : ""}" data-shb-ac="${esc(u.id)}" title="${esc(ad)}">
+    const cocuklar = alt ? [] : altlari(u), kok = shbKokAnahtar(u, kayitHarita), acik = cocuklar.length && shbAltAcik(kok, cocuklar);
+    return `<button type="button" class="shbOge${alt ? " alt" : ""}${seciliOge ? " aktif" : ""}" data-shb-ac="${esc(u.id)}" title="${esc(ad)}">
       <span class="nokta" data-d="${nd}" title="${SHB_NOKTA_AD[nd]}"></span>
       <span class="shbOgeAd">${esc(ad)}</span>
+      ${cocuklar.length ? `<span class="shbOgeAlt" role="button" tabindex="0" aria-expanded="${!!acik}" data-shb-alt="${esc(kok)}" title="Alt sohbetleri ${acik ? "gizle" : "göster"}">${acik ? "▾" : "▸"} ${cocuklar.length}</span>` : ""}
       <span class="shbOgeSure">${esc(t)}</span>
-      ${aktifMi(u) ? "" : `<span class="shbOgeSil" role="button" tabindex="0" data-shb-sil="${esc(u.id)}" title="Sohbeti kalıcı olarak sil" aria-label="${esc(ad)} sohbetini sil">×</span>`}
-    </button>`;
+      ${alt || aktifMi(u) ? "" : `<span class="shbOgeSil" role="button" tabindex="0" data-shb-sil="${esc(u.id)}" title="Sohbeti kalıcı olarak sil" aria-label="${esc(ad)} sohbetini sil">×</span>`}
+    </button>${acik ? `<div class="shbAltListe">${cocuklar.map(c => ogeHtml(c, true)).join("")}</div>` : ""}`;
   };
   $("#shbCalisanBaslik").hidden = !calisanlar.length;
   const cListe = $("#shbCalisanListe");
-  const cImza = calisanlar.map(u => `${u.id}:${u.durum}:${shbNoktaDurumu(u, kayitHarita)}:${Math.round(u.guncel || 0)}`).join("|") + "|" + shbAktifId + "|" + aktifKok;
-  if (cListe.dataset.imza !== cImza) { cListe.dataset.imza = cImza; cListe.innerHTML = calisanlar.map(ogeHtml).join(""); }
+  const altImza = u => altlari(u).map(c => `${c.id}:${c.durum}:${shbNoktaDurumu(c, kayitHarita)}`).join(",") + shbAltAcik(shbKokAnahtar(u, kayitHarita), altlari(u));
+  const cImza = calisanlar.map(u => `${altImza(u)}:${u.id}:${u.durum}:${shbNoktaDurumu(u, kayitHarita)}:${Math.round(u.guncel || 0)}`).join("|") + "|" + shbAktifId + "|" + aktifKok;
+  if (cListe.dataset.imza !== cImza) { cListe.dataset.imza = cImza; cListe.innerHTML = calisanlar.map(u => ogeHtml(u)).join(""); }
 
   const gListe = $("#shbGecmisListe");
   const gorunenGecmis = gecmis.slice(0, shbLimit);
-  const gImza = gorunenGecmis.map(u => `${u.id}:${u.durum}:${shbNoktaDurumu(u, kayitHarita)}`).join("|") + "|" + shbAktifId + "|" + aktifKok;
+  const gImza = gorunenGecmis.map(u => `${altImza(u)}:${u.id}:${u.durum}:${shbNoktaDurumu(u, kayitHarita)}`).join("|") + "|" + shbAktifId + "|" + aktifKok;
   if (gListe.dataset.imza !== gImza) {
     gListe.dataset.imza = gImza;
-    gListe.innerHTML = gorunenGecmis.length ? gorunenGecmis.map(ogeHtml).join("") : `<div class="bilgi" style="padding:4px 8px">Henüz tamamlanmış iş yok.</div>`;
+    gListe.innerHTML = gorunenGecmis.length ? gorunenGecmis.map(u => ogeHtml(u)).join("") : `<div class="bilgi" style="padding:4px 8px">Henüz tamamlanmış iş yok.</div>`;
   }
   const dahaBtn = $("#shbDahaBtn");
   dahaBtn.hidden = gecmis.length <= shbLimit;
@@ -3694,12 +3719,15 @@ const shbListedenSil = id => {
 };
 $("#sohbetSayfa")?.addEventListener("keydown", e => {
   const sil = e.target.closest?.("[data-shb-sil]");
+  if (e.target.closest?.("[data-shb-alt]") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); return; }
   if (sil && (e.key === "Enter" || e.key === " " || e.key === "Delete")) { e.preventDefault(); e.stopPropagation(); shbListedenSil(sil.dataset.shbSil); }
   else if (e.key === "Delete" && e.target.matches?.(".shbOge[data-shb-ac]")) { e.preventDefault(); shbListedenSil(e.target.dataset.shbAc); }
 });
 $("#sohbetSayfa")?.addEventListener("click", e => {
   const sil = e.target.closest("[data-shb-sil]");
   if (sil) { e.stopPropagation(); return shbListedenSil(sil.dataset.shbSil); }
+  const altAc = e.target.closest("[data-shb-alt]");
+  if (altAc) { e.stopPropagation(); shbAltSecim.set(altAc.dataset.shbAlt, altAc.getAttribute("aria-expanded") !== "true"); return sohbetSayfaCiz(); }
   const ac = e.target.closest("[data-shb-ac]");
   if (ac) return sohbetAc(ac.dataset.shbAc);
   const orn = e.target.closest("[data-shb-ornek]");
