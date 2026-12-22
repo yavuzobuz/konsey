@@ -987,6 +987,13 @@
         <div class="bagKart" data-bag="tg"><b>Telegram</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="tg">Bağla</button></div>
         <div class="bagKart" data-bag="obs"><b>Beyin / Obsidian Kasası</b><span class="bagDurum">Denetleniyor…</span><button type="button" data-bag-git="obs">Bağla</button></div>
       </div>
+      <div class="satir" id="bagAsistanSatir" style="align-items:center;margin:0 0 14px">
+        <b>Bağlantıları kullanacak asistanlar:</b>
+        <label><input type="checkbox" data-bag-asistan="claude" checked> Claude</label>
+        <label><input type="checkbox" data-bag-asistan="codex" checked> Codex</label>
+        <label><input type="checkbox" data-bag-asistan="agy" checked> Agy</label>
+        <span class="bilgi" style="margin:0">Gmail/Outlook ve kurumsal e-posta bağlanırken bu asistanlara eklenir. Bir asistandan çıkarmak için ilgili bölümdeki «Kaldır»ı kullanın.</span>
+      </div>
       <section class="kutu" id="compKutu">
         <h2>E-posta ve Takvim Bağlantıları (Gmail, Outlook, Google Takvim)</h2>
         <div class="satir" style="align-items:center;margin-top:4px">
@@ -1005,7 +1012,7 @@
         <div class="mcpSonuc" id="compSonuc" role="status" aria-live="polite"></div>
         <details class="gelismisKutu" id="compGelismis" data-kurulum="Kurulum: Gmail / Outlook / Takvim bağla" data-ayar="Ayarlar (asistan seçimi, isteğe bağlı anahtar)">
           <summary>Kurulum: Gmail / Outlook / Takvim bağla</summary>
-          <ol class="bagAdim"><li>Hangi asistanların kullanacağını seçip «Bağlantıyı Kaydet»e basın.</li><li>Yukarıda çıkan «… ile Giriş Yap» düğmesiyle tarayıcıda hesabınızı onaylayın.</li><li>«Hesapları Yenile» ile bağlı hesabınızı görün.</li></ol>
+          <ol class="bagAdim"><li>Sayfanın üstünde asistanları seçip «Bağlantıyı Kaydet»e basın.</li><li>Yukarıda çıkan «… ile Giriş Yap» düğmesiyle tarayıcıda hesabınızı onaylayın.</li><li>«Hesapları Yenile» ile bağlı hesabınızı görün.</li></ol>
           <div class="modOzet" id="compDurumSatir" style="margin-bottom:8px"></div>
           <div class="satir" style="align-items:center;margin:8px 0">
             <input id="compEkUygulamalar" placeholder="Ek uygulamalar (ör. notion, drive)" aria-label="Denetlenecek ek Composio uygulamaları" style="flex:1 1 200px">
@@ -1019,9 +1026,6 @@
             <input id="compKey" type="password" placeholder="Bağlantı anahtarı (ck_… — isteğe bağlı)" style="flex:1 1 160px;min-width:0" aria-label="Composio API anahtarı">
           </div>
           <div class="satir" style="align-items:center">
-            <label><input type="checkbox" id="compClaude" checked> Claude</label>
-            <label><input type="checkbox" id="compCodex" checked> Codex</label>
-            <label><input type="checkbox" id="compAgy" checked> Agy</label>
             <button id="compBagla" data-ikon="bagla">Bağlantıyı Kaydet</button>
           </div>
           <div class="bilgi">Gmail veya Outlook ilk kullanımda tarayıcı üzerinden hesap izni isteyebilir.</div>
@@ -1105,9 +1109,6 @@
             <label><input type="checkbox" id="smtpSsl" checked> Giden SSL</label>
           </div>
           <div class="satir" style="align-items:center">
-            <label><input type="checkbox" id="imapClaude" checked> Claude</label>
-            <label><input type="checkbox" id="imapCodex" checked> Codex</label>
-            <label><input type="checkbox" id="imapAgy" checked> Agy</label>
             <button type="button" id="imapBaglaBtn" data-ikon="bagla">Test Et ve Bağla</button>
           </div>
           <div class="bilgi">Hesap ayarları ve şifreniz yalnızca kendi bilgisayarınızda şifreli/yerel olarak saklanır.</div>
@@ -4672,7 +4673,22 @@ async function compHesapYukle(yenile = false) {
 }
 
 $("#compHesapYenile").onclick = () => compHesapYukle(true);
-let compGirisAcildi = false, compSecimHazir = false;
+let compGirisAcildi = false;
+// Bağlantıları kullanacak asistanlar: sayfa üstündeki tek seçim; kullanıcı değiştirirse localStorage'da kalır,
+// hiç değiştirmediyse ilk yüklemede şu an bağlı olan asistanlardan doldurulur.
+const BAG_ASISTAN_ANAHTAR = "konseyBagAsistanlar";
+const bagAsistanKutulari = [...document.querySelectorAll("[data-bag-asistan]")];
+const bagAsistanlar = () => bagAsistanKutulari.filter(k => k.checked).map(k => k.dataset.bagAsistan);
+const bagAsistanAyarla = liste => bagAsistanKutulari.forEach(k => { k.checked = liste.includes(k.dataset.bagAsistan); });
+let bagAsistanHazir = false;
+try {
+  const kayitli = JSON.parse(localStorage.getItem(BAG_ASISTAN_ANAHTAR));
+  if (Array.isArray(kayitli)) { bagAsistanAyarla(kayitli); bagAsistanHazir = true; }
+} catch {}
+bagAsistanKutulari.forEach(k => k.addEventListener("change", () => {
+  bagAsistanHazir = true;
+  try { localStorage.setItem(BAG_ASISTAN_ANAHTAR, JSON.stringify(bagAsistanlar())); } catch {}
+}));
 
 function compOturumCiz() {
   const comp = mcpVeri?.composio || {};
@@ -4749,11 +4765,12 @@ function mcpCiz() {
   $("#compAnahtarDurum").style.color = ak.var ? "var(--g)" : "var(--g2)";
   $("#compKaldir").hidden = !["claude", "codex", "agy"].some(a => comp[a]?.var);
   bagAyar("#compGelismis", ["claude", "codex", "agy"].some(a => comp[a]?.etkin));
-  if (!compSecimHazir && mcpVeri.composio) {
-    for (const [a, id] of [["claude", "#compClaude"], ["codex", "#compCodex"], ["agy", "#compAgy"]]) {
-      $(id).checked = !comp[a]?.etkin;
-    }
-    compSecimHazir = true;
+  if (!bagAsistanHazir && (mcpVeri.composio || mcpVeri.imap)) {
+    const im0 = mcpVeri.imap || {};
+    const bagli = ["claude", "codex", "agy"].filter(a => comp[a]?.etkin || im0[a]?.etkin);
+    const liste = bagli.length ? bagli : im0.hesap?.araclar;
+    if (Array.isArray(liste) && liste.length) bagAsistanAyarla(liste);
+    bagAsistanHazir = true;
   }
 
   const im = mcpVeri.imap || {};
@@ -4770,8 +4787,7 @@ function mcpCiz() {
   bagAyar("#imapGelismis", Boolean(imapHazir));
   if (mcpVeri.imap && !imapFormHazir) {
     imapFormHazir = true;
-    const araclar = ih.araclar ?? (imapEtkin.length ? imapEtkin : undefined);
-    imapFormDoldur({...ih, araclar}, Boolean(ih.imap_host));
+    imapFormDoldur(ih, Boolean(ih.imap_host));
   }
 
   const matris = mcpVeri.matris || [];
@@ -4892,8 +4908,8 @@ async function mcpIstegi({sonuc, dugmeler, araclar, yol, veri, ad}) {
 }
 
 $("#compBagla").onclick = async () => {
-  const araclar = [["#compClaude", "claude"], ["#compCodex", "codex"], ["#compAgy", "agy"]].filter(([id]) => $(id).checked).map(([, a]) => a);
-  if (!araclar.length) return mcpSonuc("#compSonuc", "hata", "✗ en az bir araç seç (claude / codex / agy)");
+  const araclar = bagAsistanlar();
+  if (!araclar.length) return mcpSonuc("#compSonuc", "hata", "✗ sayfanın üstünden en az bir asistan seç (Claude / Codex / Agy)");
   const r = await mcpIstegi({sonuc: "#compSonuc", dugmeler: [$("#compBagla"), $("#compKaldir")], araclar, ad: "Composio", yol: "/api/composio-bagla", veri: {
     url: $("#compUrl").value.trim() || "https://connect.composio.dev/mcp",
     api_key: $("#compKey").value.trim(),
@@ -5053,7 +5069,6 @@ const imapAlanlar = {
   eposta: "#imapEposta", kullanici: "#imapKullanici", imap_host: "#imapHost", imap_port: "#imapPort",
   imap_ssl: "#imapSsl", smtp_host: "#smtpHost", smtp_port: "#smtpPort", smtp_ssl: "#smtpSsl",
 };
-const imapHedefler = {claude: "#imapClaude", codex: "#imapCodex", agy: "#imapAgy"};
 const imapTaslakAnahtari = "konseyImapTaslak";
 const imapDugmeler = ["#imapBaglaBtn", "#imapTestBtn", "#imapKaldirBtn"].map($);
 let imapFormHazir = false;
@@ -5064,9 +5079,6 @@ function imapFormDoldur(d, sunucuElle) {
     const alan = $(secici);
     if (alan.type === "checkbox") alan.checked = Boolean(d[ad]);
     else alan.value = d[ad];
-  }
-  if (Array.isArray(d.araclar)) {
-    for (const [ad, secici] of Object.entries(imapHedefler)) $(secici).checked = d.araclar.includes(ad);
   }
   if (sunucuElle) $("#imapHost").dataset.elle = "1";
   else delete $("#imapHost").dataset.elle;
@@ -5097,11 +5109,11 @@ function imapFormDurumu() {
     const alan = $(secici);
     return [ad, alan.type === "checkbox" ? alan.checked : alan.value];
   }));
-  alanlar.araclar = Object.keys(imapHedefler).filter(ad => $(imapHedefler[ad]).checked);
+  alanlar.araclar = bagAsistanlar();
   return alanlar;
 }
 
-const imapHatirlananAlanlar = new Set([...Object.values(imapAlanlar), ...Object.values(imapHedefler)]);
+const imapHatirlananAlanlar = new Set(Object.values(imapAlanlar));
 function imapTaslagiHatirla(e) {
   const alan = e.target;
   if (!imapHatirlananAlanlar.has("#" + alan.id)) return;
@@ -5165,7 +5177,7 @@ async function imapKayitYap(test) {
 
 $("#imapTestBtn").onclick = () => imapKayitYap(true);  // kayıtlı parola boşsa sunucu kayıtlıyı kullanır
 $("#imapBaglaBtn").onclick = async () => {  // önce sunucuya bağlanıp dener ve kaydeder; başarılıysa asistanlara bağlar
-  if (!imapFormVerisi().araclar.length) return mcpSonuc("#imapSonuc", "hata", "✗ en az bir hedef seç (claude / codex / agy)");
+  if (!imapFormVerisi().araclar.length) return mcpSonuc("#imapSonuc", "hata", "✗ sayfanın üstünden en az bir asistan seç (Claude / Codex / Agy)");
   if (!await imapKayitYap(true)) return;
   const ilk = JSON.stringify(imapFormDurumu()), v = imapFormVerisi();
   const r = await mcpIstegi({sonuc: "#imapSonuc", dugmeler: imapDugmeler, araclar: v.araclar, ad: "IMAP MCP", yol: "/api/imap-bagla", veri: v});
@@ -5180,7 +5192,7 @@ $("#imapKaldirBtn").onclick = async () => {
     imapTaslagiSil();
     $("#imapParola").value = "";
     imapFormDoldur({eposta: "", kullanici: "", imap_host: "", smtp_host: "",
-      imap_port: 993, smtp_port: 465, imap_ssl: true, smtp_ssl: true, araclar: Object.keys(imapHedefler)}, false);
+      imap_port: 993, smtp_port: 465, imap_ssl: true, smtp_ssl: true}, false);
     mcpCiz();
     if (kr.tamam === false) mcpSonuc("#imapSonuc", "uyari", "⚠ IMAP MCP tam kaldırılamadı" + (kr.uyari ? ": " + kr.uyari : ""), kr.cli_sonuclari, "kaldırıldı");
     else mcpSonuc("#imapSonuc", "tamam", "✓ IMAP MCP kaldırıldı" + (kr.kimlik_silindi ? " ve kayıtlı hesap bilgileri silindi" : ""));
