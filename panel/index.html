@@ -946,6 +946,7 @@
                   <select id="shbArac" class="shbPillSel" aria-label="Asistan sağlayıcısı"></select>
                   <select id="shbModel" class="shbPillSel" aria-label="Asistan modeli"></select>
                   <select id="shbEfor" class="shbPillSel" aria-label="Düşünme derinliği"></select>
+                  <label id="shbSaltOkuKutu" hidden><input type="checkbox" id="shbSaltOku"> Sadece incele (dosyalara dokunma)</label>
                 </div>
                 <div class="shbBesteciSag">
                   <button type="button" id="shbSesli" data-ikon="ses" aria-pressed="false">Sesli</button>
@@ -2400,6 +2401,7 @@ gorevKapasiteGuncelle();
 function hataAcikla(ham) {
   const temiz = String(ham || "").replace(/^(?:HATA|UYARI|✗)\s*:?\s*/i, "").trim();
   const kurallar = [
+    {t: /Errno 13|Permission denied/i, b: "Konsey bir dosyaya şu an erişemiyor", a: "Dosya başka bir program tarafından kullanılıyor olabilir. Konsey servisi çalışıyor.", c: "Birkaç saniye bekleyip tekrar deneyin."},
     {t: /Panel durum isteği zaman aşımına uğradı/i, b: "Panel yanıtı gecikti", a: "Konsey durum bilgisi beklenen sürede gelmedi. Son alınan bilgiler ekranda kalıyor.", c: "Panel otomatik olarak yeniden deneyecek."},
     {t: /Failed to fetch|NetworkError|Load failed|sunucuya ulaşılamıyor|ECONNREFUSED/i, b: "Konsey bağlantısı kesildi", a: "Arka plandaki Konsey servisine şu an ulaşılamıyor.", c: "Uygulamayı kapatıp yeniden açın veya birkaç saniye bekleyip sayfayı yenileyin (F5)."},
     {t: /yetkisiz|\b401\b|\b403\b|token|csrf/i, b: "Oturum doğrulaması yenilendi", a: "Güvenlik anahtarı değiştiği için bu istek reddedildi.", c: "Sayfayı yenileyin (F5) ve işlemi tekrar deneyin."},
@@ -3137,7 +3139,7 @@ async function panelDurumGetir() {
   const zamanKapat = setTimeout(() => kontrol.abort(), 20000);  // 2 çekirdekli makinede konsey çalışırken sunucu saniyelerce sıra bekleyebilir
   try {
     const r = await apiGet("/api/durum?saat=" + $("#saat").value, {signal: kontrol.signal});
-    if (!r.ok) throw new Error("Panel durum isteği HTTP " + r.status);
+    if (!r.ok) throw Object.assign(new Error(`Panel durum isteği HTTP ${r.status}: ${(await r.json().catch(() => ({}))).hata || ""}`), {gecici: r.status === 503});
     return await r.json();
   } catch (e) {
     if (kontrol.signal.aborted) throw Object.assign(new Error("Panel durum isteği zaman aşımına uğradı (20 saniye)."), {gecici: true});
@@ -3398,6 +3400,7 @@ $("#shbArac")?.addEventListener("change", () => {
   shbModelKullaniciDegistirdi = true;
   localStorage.setItem("konseyShbArac", $("#shbArac").value);
   shbModelDoldur($("#shbArac").value);
+  sohbetSayfaCiz();
 });
 $("#shbModel")?.addEventListener("change", () => {
   shbModelKullaniciDegistirdi = true;
@@ -3636,6 +3639,7 @@ function sohbetSayfaCiz(sonaKaydir = false) {
   $("#shbArac").hidden = takimYeniMod;
   $("#shbModel").hidden = takimYeniMod;
   $("#shbEfor").hidden = takimYeniMod || !$("#shbEfor").innerHTML;
+  $("#shbSaltOkuKutu").hidden = !!u || takimYeniMod || $("#shbArac").value !== "codex";
 
   const mesajKutu = $("#shbMesajlar");
   const planUyari = $("#shbPlanUyari");
@@ -3914,7 +3918,7 @@ async function shbGonder(sirali) {
       const hedef = $("#shbModSec").value === "takim" ? "takim" : "tek";
       const veri = hedef === "takim"
         ? {hedef: "takim", gorev: mesaj, ekler, md_cevir: mdCevir, skill: $("#gorevSkill")?.value || "", mod: $("#gorevMod")?.value || "is"}
-        : {hedef: "tek", gorev: mesaj, ekler, md_cevir: mdCevir, skill: $("#gorevSkill")?.value || "", arac: $("#shbArac").value, model: $("#shbModel").value.trim(), efor: $("#shbEfor").hidden ? "" : $("#shbEfor").value, salt_oku: false, canli: ["codex", "claude"].includes($("#shbArac").value)};
+        : {hedef: "tek", gorev: mesaj, ekler, md_cevir: mdCevir, skill: $("#gorevSkill")?.value || "", arac: $("#shbArac").value, model: $("#shbModel").value.trim(), efor: $("#shbEfor").hidden ? "" : $("#shbEfor").value, salt_oku: $("#shbArac").value === "codex" && $("#shbSaltOku").checked, canli: ["codex", "claude"].includes($("#shbArac").value)};
       if (hedef === "tek" && !veri.model) throw new Error("geçersiz model");
       const r = await post("/api/baslat", veri);
       if (!sirali) { $("#shbMetin").value = ""; shbEkler = []; ekleriCiz("shb"); }

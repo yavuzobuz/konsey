@@ -789,7 +789,12 @@ def konsey_baslat(gorev, mod, klasor, model=None, ham_istem=False, efor="", once
                              creationflags=bayrak)
     _surecler[sid] = p
     giris["pid"] = p.pid
-    kayit_yaz(sid, giris)
+    try:
+        kayit_yaz(sid, giris)
+    except (OSError, ValueError):  # kartı yazılamayan iş panelde görünmeden çalışmasın
+        _surecler.pop(sid, None)
+        claude_canli._oldur(p)
+        raise
     return sid
 
 
@@ -5089,15 +5094,18 @@ class H(BaseHTTPRequestHandler):
             return self.gonder(200, hedef.read_bytes(), GORSEL_MIME.get(ext, "application/octet-stream"), cache="public, max-age=86400")
         if yol == "/api/durum":
             saat = float((qs.get("saat") or ["24"])[0])
-            bl_ = baslatilanlar()
-            kabul = set(bl_) | {cli_oturum(s_, b_) for s_, b_ in bl_.items()}  # panelin başlattığı oturumlar (kendi kimliği ve CLI oturumu)
-            uyeler = sorted((m for m in cli_uyeler(saat, kabul=kabul) + claude_uyeler(saat, kabul=kabul) if panele_ait_mi(m, kabul)),
-                            key=lambda x: -(x["guncel"] if x.get("durum") in AKTIF else (x.get("bitis") or x["guncel"])))
-            ot = oturumlar(uyeler)
-            zincir_isle(uyeler + ot)
-            alt_isle(uyeler + ot)
-            return self.gonder(200, {"takim": takim_oku(), "uyeler": uyeler, "oturumlar": ot,
-                                     "simdi": time.time()})
+            try:
+                bl_ = baslatilanlar()
+                kabul = set(bl_) | {cli_oturum(s_, b_) for s_, b_ in bl_.items()}  # panelin başlattığı oturumlar (kendi kimliği ve CLI oturumu)
+                uyeler = sorted((m for m in cli_uyeler(saat, kabul=kabul) + claude_uyeler(saat, kabul=kabul) if panele_ait_mi(m, kabul)),
+                                key=lambda x: -(x["guncel"] if x.get("durum") in AKTIF else (x.get("bitis") or x["guncel"])))
+                ot = oturumlar(uyeler)
+                zincir_isle(uyeler + ot)
+                alt_isle(uyeler + ot)
+                govde = {"takim": takim_oku(), "uyeler": uyeler, "oturumlar": ot, "simdi": time.time()}
+            except OSError as e:  # yanıtsız kalırsa tarayıcı servisi kapalı sanır
+                return self.gonder(503, {"hata": telegram_koprusu.maskele(str(e))})
+            return self.gonder(200, govde)
         if yol == "/api/sunucu":  # yeniden başlatma sonrası tarayıcının yeni sunucuyu tanıması için (sır içermez)
             return self.gonder(200, {"pid": os.getpid(), "istem_sinir": TOPLAM_ISTEM_SINIR})
         if yol == "/api/modeller":
@@ -6234,6 +6242,17 @@ def test():
                 raise SystemExit("okunamayan kayıt dosyasının üstüne yazıldı")
             except PermissionError:
                 pass
+            # eski tip görev: kart yazılamazsa açılan süreç kapatılır, panelde görünmeden çalışmaz
+            acilan, oldurulen, surecler_o = [], [], {}
+            surec_ac = lambda *a, **k: acilan.append(type("P", (), {"pid": 1})()) or acilan[-1]
+            with patch.dict(globals(), KOK=Path(td_o), _surecler=surecler_o, cli_bul=lambda ad: "claude"), patch.object(subprocess, "Popen", surec_ac), \
+                    patch.object(claude_canli, "_oldur", oldurulen.append):
+                try:
+                    konsey_baslat("g", "is", td_o, ham_istem=True, canli=False)
+                    raise SystemExit("kartı yazılamayan görev başladı sayıldı")
+                except PermissionError:
+                    pass
+            assert len(acilan) == 1 and oldurulen == acilan and not surecler_o, (acilan, oldurulen, surecler_o)
             for yazan in (lambda: claude_canli.kayit_guncelle("a", durum="hata"), lambda: claude_canli.tur_ekle("a", "mesaj")):
                 try:
                     yazan()
@@ -7431,6 +7450,8 @@ def test():
     try:
         for yol_g in ("/api/durum", "/api/mcpler", "/api/skiller", "/api/anahtarlar", "/api/imap-ayar"):
             assert kod3(yol_g, False) == 403 and kod3(yol_g) == 200, yol_g
+        with patch.dict(globals(), baslatilanlar=lambda: (_ for _ in ()).throw(PermissionError(13, "kilitli"))):
+            assert kod3("/api/durum") == 503  # kart dosyası okunamıyor: servis kapalı sanılmasın
         assert kod3("/api/sunucu", False) == 200 and kod3("/", False) == 200
         assert kod3("/api/takim", True, b"{}", Origin="http://evil.example") == 403
     finally:
