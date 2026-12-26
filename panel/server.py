@@ -658,7 +658,13 @@ def _claude_oturumu_bosalt(cli, haric_sid=""):
 def kayit_yaz(sid, giris, sil=False):
     """baslatilan.json'a girdi ekler/siler (claude_canli.kayit_guncelle ile aynı kilit)."""
     with claude_canli.KAYIT_KILIT:
-        kayit = baslatilanlar()
+        try:
+            kayit = json.loads(oku_atomik(BASLATILAN))
+        except FileNotFoundError:
+            kayit = {}
+        except ValueError:  # bozuk dosyanın üstüne yazmadan önce kopyası saklanır: kartlar elle kurtarılabilsin
+            shutil.copy(BASLATILAN, BASLATILAN.with_name(f"baslatilan.bozuk-{int(time.time())}.json"))
+            kayit = {}
         kayit.pop(sid, None) if sil else kayit.__setitem__(sid, giris)
         yaz_atomik(BASLATILAN, json.dumps(kayit, ensure_ascii=False, indent=1))
 
@@ -3039,11 +3045,15 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
         if b.get("efor"):
             cmd += ["--effort", b["efor"]]
         bayrak = (subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
-        with open(KOK / f"baslatilan-{sid}.log", "ab") as log:
-            p = subprocess.Popen(cmd, cwd=b["klasor"], env=env, stdin=subprocess.DEVNULL, stdout=log,
-                                 stderr=subprocess.STDOUT, creationflags=bayrak)
+        geri_alma = claude_canli.tur_ekle(sid, mesaj, ek_yollar)  # süreçten önce: kayıt okunamazsa süreç hiç açılmaz
+        try:
+            with open(KOK / f"baslatilan-{sid}.log", "ab") as log:
+                p = subprocess.Popen(cmd, cwd=b["klasor"], env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                     stderr=subprocess.STDOUT, creationflags=bayrak)
+        except OSError:
+            claude_canli.tur_geri_al(sid, geri_alma)
+            raise
         _surecler[sid] = p
-        claude_canli.tur_ekle(sid, mesaj, ek_yollar)
         with claude_canli.KAYIT_KILIT:
             kayit = baslatilanlar()
             kayit[sid].update(pid=p.pid, pid_basla=time.time())  # basla kartın ilk turudur (döküm ona göre bölünür), DURDUR bu sürecinkine bakar
@@ -3716,7 +3726,7 @@ def _dpapi_coz(metin):
 def imap_oku():
     """Diskteki imap.json'u okur; DPAPI'li parolalar bellekte çözülür (eski düz metin parolalar olduğu gibi okunur)."""
     try:
-        d = json.loads(IMAP_DOSYA.read_text(encoding="utf-8-sig"))
+        d = json.loads(oku_atomik(IMAP_DOSYA, "utf-8-sig"))
         if isinstance(d, dict) and isinstance(d.get("hesaplar"), dict):
             for h in d["hesaplar"].values():
                 if isinstance(h, dict) and str(h.get("parola") or "").startswith("dpapi:"):
@@ -3725,7 +3735,7 @@ def imap_oku():
                         h["_parola_ham"] = h["parola"]  # çözülemeyen kayıt (başka kullanıcı) yazarken kaybolmasın
                     h["parola"] = cozulen
             return d
-    except (OSError, ValueError):
+    except (FileNotFoundError, ValueError):  # okunamıyorsa boş SAYILMAZ: kaydeden üstüne yazıp diğer hesapları silerdi
         pass
     return {"aktif": "varsayilan", "hesaplar": {}}
 
@@ -5659,7 +5669,7 @@ def telegram_test():
                 kid4, mid4 = kid_mid(om4)
                 assert om4["text"] == "🔐 İzin isteği — codexkart\nKomut: echo merhaba" and "calistirmak" not in om4["text"], om4["text"]
                 ft.ekle_cb(777, "r:" + kid4, message_id=mid4, text=om4["text"])
-                bekle(lambda: json.loads((rd / "meta.json").read_text(encoding="utf-8")).get("durum") != "bekliyor" and any("⛔ reddedildi" in d["text"] for d in ft.duzenlemeler[-2:]), "codex ret")
+                bekle(lambda: json.loads(oku_atomik(rd / "meta.json")).get("durum") != "bekliyor" and any("⛔ reddedildi" in d["text"] for d in ft.duzenlemeler[-2:]), "codex ret")
             finally:
                 codex_canli.kapat()
                 for k_, v_ in env_a.items():
@@ -5886,7 +5896,7 @@ def telegram_test():
                 bekle(lambda: tk.oku()["run_kartlari"], "codex kartı")
                 rid_c = next(iter(tk.oku()["run_kartlari"]))
                 runlar_t.append(rid_c)
-                mc = lambda: json.loads((RUNS / rid_c / "meta.json").read_text(encoding="utf-8"))
+                mc = lambda: json.loads(oku_atomik(RUNS / rid_c / "meta.json"))
                 assert mc()["arac"] == "codex" and mc()["canli"] is True and mc()["model"] == "mc" and mc()["efor"] == "low" and mc()["cwd"] == str(td) and mc()["gorev"].startswith(tk.ON_NOT)
                 bekle(lambda: mc().get("durum") == "bekliyor" and say("⏳ panelde onay bekliyor") == n_b + 1, "codex onay bildirimi")
                 bekle(lambda: son_t() == rid_c, "codex son_kart")
@@ -6191,13 +6201,14 @@ def test():
     canli_claude_kayit_test()
     # kayıt dosyası yer değiştirirken okunursa kısa süre yeniden denenir; hiç okunamazsa boş sayılıp üstüne yazılmaz
     from unittest.mock import patch
+    import mudahale_hook
     with tempfile.TemporaryDirectory() as td_o:
-        kayit_o = Path(td_o) / "baslatilan.json"
+        kayit_o, tg_o, imap_o = (Path(td_o) / ad for ad in ("baslatilan.json", "telegram.json", "imap.json"))
         kayit_o.write_text('{"a": {"gorev": "g"}}', encoding="utf-8")
         gercek_oku, kalan_hata = Path.read_text, [3]
 
         def kilitli(self, *a, **k):
-            if self == kayit_o and kalan_hata[0]:
+            if self in (kayit_o, tg_o, imap_o) and kalan_hata[0]:
                 kalan_hata[0] -= 1
                 raise PermissionError(13, "kilitli")
             return gercek_oku(self, *a, **k)
@@ -6212,10 +6223,66 @@ def test():
                 raise SystemExit("okunamayan kayıt dosyasının üstüne yazıldı")
             except PermissionError:
                 pass
+            for yazan in (lambda: claude_canli.kayit_guncelle("a", durum="hata"), lambda: claude_canli.tur_ekle("a", "mesaj")):
+                try:
+                    yazan()
+                    raise SystemExit("durum yazımı sessizce kayboldu")
+                except PermissionError:
+                    pass
             kalan_hata[0] = 0
             assert list(baslatilanlar()) == ["a"]
+            # biten turun kaydı okunamazsa kart "çalışıyor"da kalmaz: ikinci deneme yazar, cevap araya giren yeni tura karışmaz
+            kayit_o.write_text(json.dumps({"a": {"gorev": "g", "basla": 1, "durum": "calisiyor"}}), encoding="utf-8")
+            with patch.object(claude_canli, "TEKRAR_SN", 0.3), patch.object(claude_canli, "_kosular", {}):
+                K = {"sid": "a", "p": type("P", (), {"pid": 1}), "init": threading.Event(), "tur_bitti": threading.Event(), "tur_acik": True, "bekleyen": {}, "liste": []}
+                kalan_hata[0] = 10 ** 6
+                claude_canli._olay(K, {"type": "result", "result": "CEVAP"})
+                kalan_hata[0] = 0
+                assert K["tur_bitti"].is_set() and baslatilanlar()["a"]["durum"] == "calisiyor"
+                claude_canli.tur_ekle("a", "yeni mesaj")
+                son_o = time.time() + 10
+                while baslatilanlar()["a"]["durum"] != "bitti" and time.time() < son_o:
+                    time.sleep(0.05)
+                b = baslatilanlar()["a"]
+                assert b["durum"] == "bitti" and b["bitis"] and [t["yanit"] for t in b["turlar"]] == ["CEVAP", ""] and b["son_yanit"] == "", b
+            claude_canli.log_yolu("a").unlink(missing_ok=True)
+            # bozuk kart dosyasının kopyası saklanır
+            kayit_o.write_text('{"a": {"gor', encoding="utf-8")
+            kayit_yaz("b", {"gorev": "yeni"})
+            assert list(baslatilanlar()) == ["b"] and [p.read_text(encoding="utf-8") for p in Path(td_o).glob("baslatilan.bozuk-*.json")] == ['{"a": {"gor']
             kayit_o.unlink()
             assert baslatilanlar() == {}
+            # müdahale hook'u: tek ajanlı kart, okuma çakışsa da konsey sanılmaz
+            kayit_o.write_text('{"t": {"tek": true}, "k": {}}', encoding="utf-8")
+            with patch.object(mudahale_hook, "BASLATILAN", kayit_o):
+                kalan_hata[0] = 1
+                assert mudahale_hook.konsey_mu({}, "t", kayit_o) is False
+                kalan_hata[0] = 1
+                assert mudahale_hook.konsey_mu({}, "k", kayit_o) is True
+            # Telegram ve posta kaydı okunamazken üstüne yazılmaz; dinleyici durmaz, dosya açılınca sürer
+            tk_o = telegram_koprusu
+            with patch.object(tk_o, "DURUM", tg_o), patch.object(tk_o, "gunluk", lambda m: None), patch.dict(globals(), IMAP_DOSYA=imap_o):
+                kalan_hata[0] = 0
+                tk_o.yaz({**tk_o.VARSAYILAN, "token": "123456789:" + "A" * 35, "izinli_kullanici_id": 42})
+                imap_yaz({"aktif": "is", "hesaplar": {"is": {"eposta": "a@x.test"}, "ev": {"eposta": "b@x.test"}}})
+                kalan_hata[0] = 10 ** 6
+                for yazan in (lambda: tk_o.guncelle(offset=7), lambda: _imap_hesabi_kaydet({"eposta": "c@x.test"})):
+                    try:
+                        yazan()
+                        raise SystemExit("okunamayan ayar dosyasının üstüne yazıldı")
+                    except PermissionError:
+                        pass
+                dur_o, cagri_o = threading.Event(), []
+
+                def api_o(*a, **k):
+                    cagri_o.append(a[1])
+                    dur_o.set()
+                    return []
+                kalan_hata[0] = 26  # ilk okuma tümden başarısız, sonraki başarılı
+                with patch.object(tk_o, "api", api_o):
+                    tk_o.kopru._dinle(dur_o)
+                assert cagri_o == ["getUpdates"], cagri_o
+                assert tk_o.oku()["token"] and tk_o.oku()["izinli_kullanici_id"] == 42 and set(imap_oku()["hesaplar"]) == {"is", "ev"}
     satirlar = [
         json.dumps({"type": "user", "message": {"content": "görev"}}),
         json.dumps({"type": "assistant", "timestamp": "2026-12-09T17:31:41.916Z", "message": {"content": [
@@ -6416,13 +6483,13 @@ def test():
             b.wait(timeout=5)
             durdur(sahte("selfcheck-durdur-yok", 4_000_001, time.time()))
             adlar.append("selfcheck-durdur-yok")
-            assert json.loads((RUNS / "selfcheck-durdur-yok" / "meta.json").read_text(encoding="utf-8"))["durum"] == "durduruldu"
+            assert json.loads(oku_atomik(RUNS / "selfcheck-durdur-yok" / "meta.json"))["durum"] == "durduruldu"
             d_pidsiz = RUNS / "selfcheck-durdur-pidsiz"
             d_pidsiz.mkdir(parents=True, exist_ok=True)
             (d_pidsiz / "meta.json").write_text(json.dumps({"id": "selfcheck-durdur-pidsiz", "basla": time.time(), "durum": "calisiyor"}), encoding="utf-8")
             adlar.append("selfcheck-durdur-pidsiz")
             durdur("selfcheck-durdur-pidsiz")
-            assert (d_pidsiz / "DUR").exists() and json.loads((d_pidsiz / "meta.json").read_text(encoding="utf-8"))["durum"] == "durduruldu"
+            assert (d_pidsiz / "DUR").exists() and json.loads(oku_atomik(d_pidsiz / "meta.json"))["durum"] == "durduruldu"
         finally:
             for s in (a, b):
                 if s.poll() is None:
@@ -6431,8 +6498,8 @@ def test():
                 shutil.rmtree(RUNS / ad, ignore_errors=True)
         # terminal: arkada program bırakan komut zaman aşımını bozmaz
         t0 = time.time()
-        r = terminal_calistir('cmd /c "start /b ping -n 12 127.0.0.1 > nul"', ust, 2)
-        assert time.time() - t0 < 10 and r["zamanasimi"], r
+        r = terminal_calistir('cmd /c "start /b ping -n 40 127.0.0.1 > nul"', ust, 2)
+        assert time.time() - t0 < 25 and r["zamanasimi"], r  # ping ~39 sn sürer: 25'in altı, onu beklemediğimizi gösterir
     # Agy: --effort yalnız adında efor olmayan modele verilir (aksi hâlde Agy "conflicts"/"not supported" hatası verir)
     import kos
     with tempfile.TemporaryDirectory() as td_ek:  # ek notu: çalışma klasörü dışındaki var olan dosyalar listelenir, içindekiler ve olmayanlar listelenmez
@@ -6520,7 +6587,7 @@ def test():
         yakala.clear()
         r_cx = izin_ver("selfcheck-izin", [0])
         assert r_cx["kurallar"] == ["mcp:composio/COMPOSIO_X"] and yakala[0]["ek_izin"] == ["mcp:composio/COMPOSIO_X"] and not r_cx["kalici"]
-        assert yakala[0].get("salt_oku") in (None, False) and json.loads((sahte / "meta.json").read_text(encoding="utf-8"))["izin_verildi"] is True
+        assert yakala[0].get("salt_oku") in (None, False) and json.loads(oku_atomik(sahte / "meta.json"))["izin_verildi"] is True
         try:
             izin_ver("selfcheck-izin", [0])
             raise SystemExit("ikinci izin_ver(codex) reddedilmedi")
@@ -6559,7 +6626,7 @@ def test():
             raise SystemExit("başlatma hatası yutuldu")
         except RuntimeError:
             pass
-        assert not json.loads((sahte / "meta.json").read_text(encoding="utf-8")).get("izin_verildi")
+        assert not json.loads(oku_atomik(sahte / "meta.json")).get("izin_verildi")
         globals()["_kos_baslat"] = lambda *a, **k: {"id": "x", "oturum": ""}
         assert izin_ver("selfcheck-izin", [0])["kurallar"] == [r"read_file(C:\baska)"]
     finally:
@@ -6696,7 +6763,7 @@ def test():
         mesaj_gonder("selfcheck-mesaj", "ilk mesaj")
         assert yk_k[0][1]["onceki"] == "selfcheck-mesaj" and "ASIL ISTEK" in yk_k[0][0][1]
         ic = yk_k[0][0][1]  # ikinci tur: kartın görevi artık sarılı prompt; asıl görev bir kez, tek "ÖNCEKİ GÖREV" bölümüyle taşınmalı
-        meta2 = json.loads((mg / "meta.json").read_text(encoding="utf-8"))
+        meta2 = json.loads(oku_atomik(mg / "meta.json"))
         meta2.update(gorev=ic, arac="claude", model="claude-sonnet-5-5")
         yaz_atomik(mg / "meta.json", json.dumps(meta2))
         mesaj_gonder("selfcheck-mesaj", "ikinci mesaj")
@@ -6719,7 +6786,7 @@ def test():
             return d.name
         def meta(i):
             for _ in range(40):
-                try: return json.loads((RUNS / i / "meta.json").read_text(encoding="utf-8"))
+                try: return json.loads(oku_atomik(RUNS / i / "meta.json"))
                 except (PermissionError, ValueError): time.sleep(0.02)  # Windows: yazar o an dosyayı değiştiriyor
             raise AssertionError("meta okunamadı")
         def logm(i): return (RUNS / i / "out.log").read_text(encoding="utf-8") if (RUNS / i / "out.log").exists() else ""
@@ -7249,19 +7316,19 @@ def test():
         try:
             r1 = _kos_baslat("t", "g", "codex", "m", td_t, rol="ana", oturum="", salt_oku=True)
             kosular.append(r1["id"])
-            assert json.loads((RUNS / r1["id"] / "meta.json").read_text(encoding="utf-8"))["salt_oku"] is True and "--salt-oku" in popenler[-1]
+            assert json.loads(oku_atomik(RUNS / r1["id"] / "meta.json"))["salt_oku"] is True and "--salt-oku" in popenler[-1]
             assert kayit_bul(r1["id"])["salt_oku"] is True
             r2 = devam_et(r1["id"], "codex", "m")
             kosular.append(r2["id"])
-            assert json.loads((RUNS / r2["id"] / "meta.json").read_text(encoding="utf-8"))["salt_oku"] is True and "--salt-oku" in popenler[-1]
+            assert json.loads(oku_atomik(RUNS / r2["id"] / "meta.json"))["salt_oku"] is True and "--salt-oku" in popenler[-1]
             r3 = _kos_baslat("t", "g", "codex", "m", td_t, rol="ana")
             kosular.append(r3["id"])
-            assert json.loads((RUNS / r3["id"] / "meta.json").read_text(encoding="utf-8"))["salt_oku"] is False and "--salt-oku" not in popenler[-1]
+            assert json.loads(oku_atomik(RUNS / r3["id"] / "meta.json"))["salt_oku"] is False and "--salt-oku" not in popenler[-1]
             # takip mesajı da salt okunur kalır; yazabilen kart yazabilir kalır
             for ilk, beklenen in ((r1["id"], True), (r3["id"], False)):
                 r4 = mesaj_gonder(ilk, "bir de şuna bak")
                 kosular.append(r4["id"])
-                m4 = json.loads((RUNS / r4["id"] / "meta.json").read_text(encoding="utf-8"))
+                m4 = json.loads(oku_atomik(RUNS / r4["id"] / "meta.json"))
                 assert m4["salt_oku"] is beklenen and ("--salt-oku" in popenler[-1]) is beklenen and ("SALT-OKUNUR" in m4["gorev"]) is beklenen, m4
                 assert _asil_gorev(m4["gorev"]) == "g" and _tur_mesaji(m4["gorev"]) == "bir de şuna bak", m4["gorev"]
             # Claude yolu: tek_baslat(salt_oku) → mod=danisma + giris.salt_oku; devam_et korur
@@ -7290,7 +7357,7 @@ def test():
             for ek in ({}, {"agy_konusma_id": "k"}, {"izin_dogrulandi": True}):
                 yaz_atomik(sahte2 / "meta.json", json.dumps({**meta_a, **ek}))
                 assert "doğrulanamadığı" in (hata_mi(izin_ver, "selfcheck-izin2", [0]) or ""), ek
-            assert not json.loads((sahte2 / "meta.json").read_text(encoding="utf-8")).get("izin_verildi")
+            assert not json.loads(oku_atomik(sahte2 / "meta.json")).get("izin_verildi")
             # bozuk settings.json: hata, dosya aynen kalır
             ayar.write_text("{bozuk", encoding="utf-8")
             assert "bozuk JSON" in (hata_mi(agy_kalici_izin_ekle, [r"read_file(C:\baska)"], ayar) or "") and ayar.read_text(encoding="utf-8") == "{bozuk"
@@ -7317,7 +7384,7 @@ def test():
             except RuntimeError:
                 pass
             assert json.loads(ayar.read_text(encoding="utf-8")) == json.loads(eski_metin)
-            assert not json.loads((sahte2 / "meta.json").read_text(encoding="utf-8")).get("izin_verildi")
+            assert not json.loads(oku_atomik(sahte2 / "meta.json")).get("izin_verildi")
     finally:
         globals()["agy_kalici_izin_ekle"], globals()["agy_kalici_izin_geri_al"], globals()["devam_et"] = eski_ekle, eski_geri, eski_devam
         shutil.rmtree(sahte2, ignore_errors=True)
@@ -7665,7 +7732,7 @@ def test():
             TAKIM.write_text(json.dumps(tk_w2), encoding="utf-8")
             # TAKIM-03/06: koşu meta'sı anlık görüntü + kök; devam_et parent/root/previous'ı korur
             r1_w2 = _kos_baslat("Ali", "g", "codex", "m", str(tw2 / "is"), rol="ana", oturum=sid_w2, uye_id="u_ali")
-            m1_w2 = json.loads((RUNS / r1_w2["id"] / "meta.json").read_text(encoding="utf-8"))
+            m1_w2 = json.loads(oku_atomik(RUNS / r1_w2["id"] / "meta.json"))
             assert m1_w2["root_run_id"] == r1_w2["id"] and m1_w2["uye_id"] == "u_ali" and [u["ad"] for u in m1_w2["takim_anlik"]["uyeler"]] == ["Ali", "Veli"]
             assert "--takim-anlik" in popenler_w2[-1] and popenler_w2[-1][popenler_w2[-1].index("--uye-id") + 1] == "u_ali"
             r2_w2 = devam_et(r1_w2["id"], "claude", "sonnet")  # Codex koşusundan Claude'a
@@ -7676,7 +7743,7 @@ def test():
             b3_w2 = baslatilanlar()[r3_w2["oturum"]]
             assert (b3_w2["parent_run_id"], b3_w2["root_run_id"]) == (r2_w2["id"], r1_w2["id"])
             r4_w2 = devam_et(r1_w2["id"], "codex", "m")
-            m4_w2 = json.loads((RUNS / r4_w2["id"] / "meta.json").read_text(encoding="utf-8"))
+            m4_w2 = json.loads(oku_atomik(RUNS / r4_w2["id"] / "meta.json"))
             assert (m4_w2["previous_run_id"], m4_w2["parent_run_id"], m4_w2["root_run_id"]) == (r1_w2["id"],) * 3
             ak_w2 = [{"id": "s:O", "oturum": "O", "durum": "bitti"}, {"id": "k1", "oturum": "O", "durum": "bitti"},
                      {"id": "s:N", "oturum": "N", "durum": "bitti", "parent_run_id": "k1", "root_run_id": "k1"},

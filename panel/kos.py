@@ -64,14 +64,14 @@ def yaz_atomik(yol, metin):
         gecici.unlink(missing_ok=True)
 
 
-def oku_atomik(yol):
+def oku_atomik(yol, kodlama="utf-8"):
     """yaz_atomik ile değişen dosyayı okur. Windows, dosya tam yer değiştirirken PermissionError verir: kısa süre yeniden denenir, sürerse hata çağırana gider."""
     for _ in range(25):
         try:
-            return Path(yol).read_text(encoding="utf-8")
+            return Path(yol).read_text(encoding=kodlama)
         except PermissionError:
             time.sleep(0.02)
-    return Path(yol).read_text(encoding="utf-8")
+    return Path(yol).read_text(encoding=kodlama)
 
 
 def takim_oku():

@@ -14,6 +14,7 @@ AKTIF = ("calisiyor", "bekliyor")
 BOSTA_SN = 1800  # tur bittikten sonra bu kadar süre mesaj gelmezse süreç kapatılır (durum 'bitti' kalır)
 BASLA_SN = 15  # süreç ilk olayı bu sürede vermezse canlı başlatma başarısız sayılır
 BASLATILAN = KOK / "baslatilan.json"
+TEKRAR_SN = 3  # biten turun kaydı yazılamazsa ikinci denemeye kadar beklenen süre
 KAYIT_KILIT = threading.Lock()  # baslatilan.json oku-değiştir-yaz (server.py da aynı kilidi kullanır)
 
 
@@ -40,7 +41,7 @@ def kayit_guncelle(sid, sil=(), **alan):
     with KAYIT_KILIT:
         try:
             d = json.loads(oku_atomik(BASLATILAN))
-        except (OSError, ValueError):
+        except (FileNotFoundError, ValueError):  # okunamıyorsa hata çağırana gider: durum yazımı sessizce kaybolmasın
             return
         if not isinstance(d, dict) or sid not in d or not isinstance(d[sid], dict):
             return
@@ -111,8 +112,42 @@ def _gunluk(sid, metin):
 def _kaydet(K, **ek):
     try:
         kayit_guncelle(K["sid"], durum=K["durum"], onay_bekleyen=[dict(x) for x in K["liste"]], pid=K["p"].pid, **ek)
+        return True
     except OSError as e:  # disk dolu vb.: bellekteki durum doğru kalsın, okuyucu iş parçacığı olayı yarıda bırakıp onayı panelden saklamasın
         _gunluk(K["sid"], f"durum diske yazılamadı: {e!r}")
+        return False
+
+
+def _sonuc_yaz(K, yanit, zaman=None):
+    """Biten turun durumunu ve cevabını karta yazar. Kayıt o an okunamıyor/yazılamıyorsa TEKRAR_SN sonra bir kez daha dener (zaman: ilk denemenin anı)."""
+    with _kilit:
+        if zaman and _kosular.get(K["sid"], K) is not K:
+            return  # bu arada kart yeni süreçle açıldı: durumu artık o yazar
+        alanlar = {} if K["tur_acik"] else {"bitis": zaman or time.time()}
+        try:
+            with KAYIT_KILIT:
+                try:
+                    d = json.loads(oku_atomik(BASLATILAN))
+                except (FileNotFoundError, ValueError):
+                    d = {}
+                b = d.get(K["sid"]) if isinstance(d, dict) else None
+                turlar = _turlar(b) if isinstance(b, dict) else None
+                if isinstance(turlar, list) and turlar and isinstance(turlar[-1], dict):
+                    # ikinci denemeye kadar kullanıcı yeni mesaj yazdıysa cevap yeni tura değil, bittiği tura yazılır
+                    tur = next((t for t in reversed(turlar) if not zaman or t.get("ts", 0) <= zaman), turlar[0])
+                    # aynı turda ikinci sonuç gelebilir (izin bekleyen alt ajan ana cevaptan sonra biter): ilk cevap silinmez
+                    tur["yanit"] = "\n\n".join(filter(None, [tur.get("yanit"), yanit]))[:24000]
+                    alanlar.update(turlar=turlar, son_yanit=turlar[-1].get("yanit", ""))
+                else:
+                    alanlar["son_yanit"] = yanit
+            tamam = _kaydet(K, **alanlar)
+        except OSError as e:
+            _gunluk(K["sid"], f"cevap karta yazılamadı: {e!r}")
+            tamam = False
+        if not tamam and not zaman:
+            t = threading.Timer(TEKRAR_SN, _sonuc_yaz, (K, yanit, time.time()))
+            t.daemon = True
+            t.start()
 
 
 def _gonder(K, o):
@@ -217,7 +252,7 @@ def tur_ekle(sid, metin, ekler_yol=None):
     with KAYIT_KILIT:
         try:
             d = json.loads(oku_atomik(BASLATILAN))
-        except (OSError, ValueError):
+        except (FileNotFoundError, ValueError):
             return
         if not isinstance(d, dict) or sid not in d or not isinstance(d[sid], dict):
             return
@@ -308,23 +343,7 @@ def _olay(K, m):
             try:
                 yanit = (str(m.get("result") or "") or "\n".join(K.get("yanitlar", [])))[:24000]
                 K["yanitlar"] = []
-                alanlar = {}
-                with KAYIT_KILIT:
-                    try:
-                        d = json.loads(oku_atomik(BASLATILAN))
-                    except (OSError, ValueError):
-                        d = {}
-                    b = d.get(K["sid"]) if isinstance(d, dict) else None
-                    if isinstance(b, dict):
-                        turlar = _turlar(b)
-                        if isinstance(turlar, list) and turlar and isinstance(turlar[-1], dict):
-                            # aynı turda ikinci sonuç gelebilir (izin bekleyen alt ajan ana cevaptan sonra biter): ilk cevap silinmez
-                            yanit = "\n\n".join(filter(None, [turlar[-1].get("yanit"), yanit]))[:24000]
-                            turlar[-1]["yanit"] = yanit
-                            alanlar["turlar"] = turlar
-                if not izin_suruyor:
-                    alanlar["bitis"] = time.time()
-                _kaydet(K, son_yanit=yanit, **alanlar)
+                _sonuc_yaz(K, yanit)
             finally:
                 if not izin_suruyor:
                     K["tur_bitti"].set()

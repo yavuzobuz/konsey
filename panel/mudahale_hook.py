@@ -17,10 +17,14 @@ ISARET = ("<command-name>/konsey", "/konsey ")
 
 
 def _oku(yol, varsayilan):
-    try:
-        return json.loads(yol.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return varsayilan
+    for _ in range(25):  # kos.oku_atomik ile aynı bekleme; kos'u yüklemek ~2 sn sürüyor, bu hook her araç çağrısında çalışır
+        try:
+            return json.loads(yol.read_text(encoding="utf-8"))
+        except PermissionError:  # Windows: panel dosyayı o an yer değiştiriyor
+            time.sleep(0.02)
+        except (OSError, ValueError):
+            break
+    return varsayilan
 
 
 def notlar():
@@ -79,18 +83,15 @@ def konsey_mu(durum, oturum, transcript):
     k = durum.setdefault("oturumlar", {}).setdefault(oturum, {"konsey": False, "bayt": 0})
     if not k.get("jsonl"):
         k.update(konsey=False, bayt=0, jsonl=True)
-    baslatilan = _oku(BASLATILAN, {})
-    if baslatilan.get(oturum, {}).get("tek") is True:
+    kart = _oku(BASLATILAN, {}).get(oturum)  # tek okuma: iki kontrol aynı içeriğe baksın
+    if kart is not None and kart.get("tek") is True:
         k["konsey"] = False
         return False
     if k["konsey"]:
         return True
-    try:
-        if BASLATILAN.exists() and oturum in json.loads(BASLATILAN.read_text(encoding="utf-8")):
-            k["konsey"] = True
-            return True
-    except (OSError, ValueError):
-        pass
+    if kart is not None:
+        k["konsey"] = True
+        return True
     if not transcript.exists():
         return False
     with open(transcript, "rb") as f:

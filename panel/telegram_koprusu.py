@@ -109,7 +109,7 @@ def oku():
             d = json.loads(oku_atomik(DURUM))
             if not isinstance(d, dict):
                 d = {}
-        except (OSError, ValueError):
+        except (FileNotFoundError, ValueError):  # okunamıyorsa boş SAYILMAZ: guncelle() üstüne yazıp belirteci ve eşleşmeyi silerdi
             d = {}
         d = {**VARSAYILAN, **{k: d[k] for k in d if k in VARSAYILAN}}
         if not isinstance(d["token"], str) or not TOKEN_RE.match(d["token"]):
@@ -378,8 +378,13 @@ class Kopru:
     def baslat(self):
         """Telegram.json'da belirteç varsa dinleyici + bildirici iş parçacıklarını açar (yoksa hiçbir şey yapmaz)."""
         self.durdur()
-        if not oku()["token"] or self.kancalar is None:
+        if self.kancalar is None:
             return False
+        try:
+            if not oku()["token"]:
+                return False
+        except OSError:  # dosya o an kilitli: panel yine açılsın, dinleyici bekleyip yeniden okur
+            pass
         dur = self.dur = threading.Event()
         self.izle = {}
         try:
@@ -429,6 +434,14 @@ class Kopru:
 
     # -- dinleyici --
     def _dinle(self, dur):
+        while not dur.is_set():
+            try:
+                return self._dinle_ic(dur)
+            except OSError as e:  # telegram.json okunamadı/yazılamadı: dinleyici ölmesin; işaretlenmemiş mesaj yeniden gelir
+                gunluk(f"durum dosyasına erişilemedi: {type(e).__name__}")
+                dur.wait(2)
+
+    def _dinle_ic(self, dur):
         bekle = 1
         while not dur.is_set():
             d = oku()
