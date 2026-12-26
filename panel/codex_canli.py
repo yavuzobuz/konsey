@@ -5,7 +5,7 @@ Test için: KONSEY_CODEX_APPSERVER_CMD (JSON dizi) app-server komutunu, KONSEY_C
 shortcut: thread/resume yok; app-server ya da panel yeniden başlarsa canlı kart yarıda kalır (hata), devam yeni thread + bağlam özetiyle olur.
 """
 import secrets, atexit, json, os, subprocess, threading, time
-from kos import KOK, RUNS, cli_bul, yaz_atomik
+from kos import KOK, RUNS, cli_bul, oku_atomik, yaz_atomik
 
 AKTIF = ("calisiyor", "bekliyor")
 
@@ -316,7 +316,7 @@ def baslat_tur(run_id, gorev, model, cwd, efor="", salt_oku=False, thread_id=Non
         if thread_id and not (K and K["thread_id"] == thread_id):
             raise CanliHata("thread bu app-server oturumunda yok (thread/resume uygulanmadı)")
         if K is None:
-            meta = json.loads((RUNS / run_id / "meta.json").read_text(encoding="utf-8"))
+            meta = json.loads(oku_atomik(RUNS / run_id / "meta.json"))
             K = {"id": run_id, "p": _surec, "meta": meta, "bekleyen": {}, "maddeler": {}, "thread_id": None, "tur_id": None, "tur_acik": False,
                  "durduruldu": False, "son_yanit": "", "tur_bitti": threading.Event()}
             yeni = True

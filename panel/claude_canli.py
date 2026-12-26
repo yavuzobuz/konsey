@@ -8,7 +8,7 @@ shortcut: 'stdio' izin yolu Claude Code'un BELGESİZ SDK iç protokolüdür (2.1
 shortcut: durdur süreci sonlandırır (interrupt control_request kullanılmaz); oturum diskte kalır, sonraki mesaj --resume ile yeni canlı süreç açar.
 """
 import atexit, json, os, secrets, subprocess, threading, time
-from kos import KOK, cli_bul, yaz_atomik
+from kos import KOK, cli_bul, oku_atomik, yaz_atomik
 
 AKTIF = ("calisiyor", "bekliyor")
 BOSTA_SN = 1800  # tur bittikten sonra bu kadar süre mesaj gelmezse süreç kapatılır (durum 'bitti' kalır)
@@ -39,7 +39,7 @@ def log_yolu(sid):
 def kayit_guncelle(sid, sil=(), **alan):
     with KAYIT_KILIT:
         try:
-            d = json.loads(BASLATILAN.read_text(encoding="utf-8"))
+            d = json.loads(oku_atomik(BASLATILAN))
         except (OSError, ValueError):
             return
         if not isinstance(d, dict) or sid not in d or not isinstance(d[sid], dict):
@@ -216,7 +216,7 @@ def _turlar(b):
 def tur_ekle(sid, metin, ekler_yol=None):
     with KAYIT_KILIT:
         try:
-            d = json.loads(BASLATILAN.read_text(encoding="utf-8"))
+            d = json.loads(oku_atomik(BASLATILAN))
         except (OSError, ValueError):
             return
         if not isinstance(d, dict) or sid not in d or not isinstance(d[sid], dict):
@@ -248,7 +248,7 @@ def tur_geri_al(sid, geri_alma):
     onceki_sayi, onceki_son_yanit, onceki_ekler, ts = geri_alma
     with KAYIT_KILIT:
         try:
-            d = json.loads(BASLATILAN.read_text(encoding="utf-8"))
+            d = json.loads(oku_atomik(BASLATILAN))
         except (OSError, ValueError):
             return
         b = d.get(sid) if isinstance(d, dict) else None
@@ -311,7 +311,7 @@ def _olay(K, m):
                 alanlar = {}
                 with KAYIT_KILIT:
                     try:
-                        d = json.loads(BASLATILAN.read_text(encoding="utf-8"))
+                        d = json.loads(oku_atomik(BASLATILAN))
                     except (OSError, ValueError):
                         d = {}
                     b = d.get(K["sid"]) if isinstance(d, dict) else None

@@ -64,12 +64,22 @@ def yaz_atomik(yol, metin):
         gecici.unlink(missing_ok=True)
 
 
+def oku_atomik(yol):
+    """yaz_atomik ile değişen dosyayı okur. Windows, dosya tam yer değiştirirken PermissionError verir: kısa süre yeniden denenir, sürerse hata çağırana gider."""
+    for _ in range(25):
+        try:
+            return Path(yol).read_text(encoding="utf-8")
+        except PermissionError:
+            time.sleep(0.02)
+    return Path(yol).read_text(encoding="utf-8")
+
+
 def takim_oku():
     p = KOK / "takim.json"
     if not p.exists():
         KOK.mkdir(parents=True, exist_ok=True)
         shutil.copy(Path(__file__).with_name("takim.varsayilan.json"), p)
-    d = json.loads(p.read_text(encoding="utf-8"))
+    d = json.loads(oku_atomik(p))
     return d["takimlar"][d["aktif"]]["uyeler"], d.get("klasor") or os.getcwd()
 
 
@@ -601,7 +611,7 @@ def main(argv):
     mp = klasor / "meta.json"
     if mp.exists():
         try:
-            eski = json.loads(mp.read_text(encoding="utf-8"))
+            eski = json.loads(oku_atomik(mp))
         except (OSError, ValueError):
             eski = {}
         if isinstance(eski, dict):

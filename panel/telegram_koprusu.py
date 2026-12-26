@@ -12,7 +12,7 @@ Test için: KONSEY_TELEGRAM_API (yalnız yerel 127.0.0.1/localhost adresi ya da 
 """
 import hmac, json, os, re, secrets, ssl, threading, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
-from kos import KOK, yaz_atomik
+from kos import KOK, oku_atomik, yaz_atomik
 
 DURUM = KOK / "telegram.json"
 GUNLUK = KOK / "telegram.log"
@@ -106,7 +106,7 @@ def gunluk(mesaj):
 def oku():
     with _kilit:
         try:
-            d = json.loads(DURUM.read_text(encoding="utf-8"))
+            d = json.loads(oku_atomik(DURUM))
             if not isinstance(d, dict):
                 d = {}
         except (OSError, ValueError):
