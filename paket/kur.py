@@ -209,7 +209,7 @@ def hook_kur():
     if any("mudahale_hook" in h.get("command", "") for x in g for h in x.get("hooks", [])):
         return print("   hook zaten kurulu.")
     cmd = f'"{python_exe()}" "{SKILL / "panel" / "mudahale_hook.py"}"'
-    g.append({"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 5}]})
+    g.append({"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 30}]})
     ayar_yaz(d)
     print("   hook eklendi (Claude Code'u yeniden başlatınca devreye girer).")
 

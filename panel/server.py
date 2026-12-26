@@ -1836,7 +1836,7 @@ def _hook_otomatik_kur():
     if py.name.lower().startswith("pythonw"):
         py = py.with_name("python.exe")
     cmd = f'"{py}" "{Path(__file__).with_name("mudahale_hook.py")}"'
-    g.append({"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 5}]})
+    g.append({"matcher": "*", "hooks": [{"type": "command", "command": cmd, "timeout": 30}]})
     if ayar_yol.exists():
         yedek = KOK / "yedek" / f"settings-{time.strftime('%Y%m%d-%H%M%S')}.json"
         yedek.parent.mkdir(parents=True, exist_ok=True)
@@ -4940,7 +4940,7 @@ def _mudahale_oturumu(oturum):
 
 
 def mudahale_ekle(hedef, metin, oturum="", uye_id=""):
-    """TAKIM-07: müdahale notunu hook'un okuduğu mudahale.md'ye (eski biçim) ve oturum/üye bilgili mudahale.json'a ekler."""
+    """TAKIM-07: karta ait not yalnız mudahale.json'a, genel not yalnız mudahale.md'ye yazılır (md'de kart bilgisi yok: oradaki notu her konsey okur)."""
     hedef = str(hedef or "hepsi").strip() or "hepsi"
     metin = " ".join(str(metin or "").split())
     oturum, uye_id = str(oturum or "").strip(), str(uye_id or "").strip()
@@ -4954,11 +4954,13 @@ def mudahale_ekle(hedef, metin, oturum="", uye_id=""):
     kayit = {"id": uuid.uuid4().hex[:12], "oturum": oturum, "hedef": hedef, "uye_id": uye_id, "metin": metin, "ts": ts}
     with _mudahale_kilit:
         KOK.mkdir(exist_ok=True)
-        try:
-            eski = MUDAHALE_MD.read_text(encoding="utf-8")
-        except OSError:
-            eski = "# Konsey müdahale notları\n"
-        yaz_atomik(MUDAHALE_MD, eski.rstrip("\n") + f"\n- [{time.strftime('%Y-%m-%d %H:%M', time.localtime(ts))}] → {hedef}: {metin}\n")
+        if not oturum:
+            try:
+                eski = MUDAHALE_MD.read_text(encoding="utf-8")
+            except OSError:
+                eski = "# Konsey müdahale notları\n"
+            yaz_atomik(MUDAHALE_MD, eski.rstrip("\n") + f"\n- [{time.strftime('%Y-%m-%d %H:%M', time.localtime(ts))}] → {hedef}: {metin}\n")
+            return {"mudahale": kayit}
         try:
             liste = json.loads(MUDAHALE_JSON.read_text(encoding="utf-8"))
             liste = liste if isinstance(liste, list) else []
@@ -6289,6 +6291,28 @@ def test():
                 assert mudahale_hook.konsey_mu({}, "t", kayit_o) is False
                 kalan_hata[0] = 1
                 assert mudahale_hook.konsey_mu({}, "k", kayit_o) is True
+            # müdahale notu yalnız ait olduğu karta, bir kez gider; teslim edilemeyen not iletilmiş sayılmaz
+            kalan_hata[0] = 0
+            kayit_o.write_text('{"A": {}, "B": {}, "T": {"tek": true}}', encoding="utf-8")
+            md_o, json_o, gelen = Path(td_o) / "mudahale.md", Path(td_o) / "mudahale.json", []
+            with patch.dict(globals(), KOK=Path(td_o), MUDAHALE_MD=md_o, MUDAHALE_JSON=json_o), \
+                    patch.multiple(mudahale_hook, BASLATILAN=kayit_o, NOT=md_o, NOT_JSON=json_o, DURUM=Path(td_o) / "iletim.json", KOK=Path(td_o)):
+                mudahale_ekle("hepsi", "KARTLI", "A")
+                mudahale_ekle("hepsi", "GENEL")
+
+                def kesilen(metin):
+                    raise OSError("süre doldu")
+                try:
+                    mudahale_hook.calistir({"session_id": "A", "transcript_path": str(Path(td_o) / "A.jsonl")}, kesilen)
+                    raise SystemExit("not teslim edilmeye çalışılmadı")
+                except OSError:
+                    pass
+                for s in ("A", "B", "T", "A"):
+                    onceki = len(gelen)
+                    mudahale_hook.calistir({"session_id": s, "transcript_path": str(Path(td_o) / f"{s}.jsonl")}, gelen.append)
+                    metin = "".join(gelen[onceki:])
+                    gelen[onceki:] = [(s, metin.count("KARTLI"), metin.count("GENEL"))]
+            assert gelen == [("A", 1, 1), ("B", 0, 1), ("T", 0, 0), ("A", 0, 0)], gelen
             # Telegram ve posta kaydı okunamazken üstüne yazılmaz; dinleyici durmaz, dosya açılınca sürer
             tk_o = telegram_koprusu
             with patch.object(tk_o, "DURUM", tg_o), patch.object(tk_o, "gunluk", lambda m: None), patch.dict(globals(), IMAP_DOSYA=imap_o):
@@ -7821,10 +7845,10 @@ def test():
             assert kod_m == 200 and g_m["mudahale"]["oturum"] == "abc-1", (kod_m, g_m)
             kod_m, _ = http_w2("/api/mudahale", {"metin": "genel not"})
             liste_m = json.loads(MUDAHALE_JSON.read_text(encoding="utf-8"))
-            assert kod_m == 200 and [(x["oturum"], x["hedef"], x["uye_id"], x["metin"]) for x in liste_m] == [("abc-1", "hepsi", "u_ali", "yön değiştir"), ("", "hepsi", "", "genel not")]
+            assert kod_m == 200 and [(x["oturum"], x["hedef"], x["uye_id"], x["metin"]) for x in liste_m] == [("abc-1", "hepsi", "u_ali", "yön değiştir")]
             assert all(x["id"] and x["ts"] for x in liste_m)
             md_m = MUDAHALE_MD.read_text(encoding="utf-8")
-            assert "→ hepsi: yön değiştir" in md_m and "→ hepsi: genel not" in md_m
+            assert "yön değiştir" not in md_m and "→ hepsi: genel not" in md_m
             assert http_w2("/api/mudahale", {"metin": "x", "oturum": "../x"})[0] == 400 and http_w2("/api/mudahale", {"metin": ""})[0] == 400
             ayar_w2.write_text(json.dumps({"model": "M", "permissions": {"allow": ["command(git)", "read_file(C:\\x)"]}}), encoding="utf-8")
             (RUNS / "izinli").mkdir()

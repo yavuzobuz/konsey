@@ -4195,8 +4195,10 @@ $("#sohbetGonder").onclick = sohbetGonder;
 $("#mudahaleBirak").onclick = async () => {
   const metin = $("#sohbetMetin").value.trim(), u = son && (son.uyeler.find(x => x.id === secili) || son.oturumlar.find(x => x.id === secili));
   if (!u || !metin) return durum("önce kartı seç ve not yaz", true);
+  const oturum = u.oturum || (u.id?.startsWith("s:") ? u.id.slice(2) : "");
+  if (!oturum) return durum("Bu karta not bırakılamaz: not yalnız Claude ve ekip kartlarına ulaşır.", true);
   try {
-    await post("/api/mudahale", {hedef: "hepsi", metin, oturum: u.oturum || (u.id?.startsWith("s:") ? u.id.slice(2) : ""), uye_id: u.uye_id || ""});
+    await post("/api/mudahale", {hedef: "hepsi", metin, oturum, uye_id: u.uye_id || ""});
     $("#sohbetMetin").value = ""; durum("müdahale notu bırakıldı ✓");
   } catch (e) { durum("HATA: " + e.message, true); }
 };

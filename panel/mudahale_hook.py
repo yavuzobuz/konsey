@@ -130,24 +130,23 @@ def konsey_mu(durum, oturum, transcript):
     return k["konsey"]
 
 
-def calistir(girdi):
-    with _iletim_kilidi():
-        return _calistir(girdi)
-
-
-def _calistir(girdi):
-    if not NOT.exists() and not NOT_JSON.exists():
-        return None
-    liste = notlar()
-    if not liste:
-        return None
-    durum = _oku(DURUM, {})
+def calistir(girdi, ilet):
     oturum = girdi.get("session_id", "")
+    liste = [n for n in notlar() if n.get("oturum") in (None, "", oturum)]
+    if not oturum or not liste:  # bu oturuma not yok: kilit alınmaz, döküm taranmaz
+        return
+    with _iletim_kilidi():
+        durum = _oku(DURUM, {})
+        metin = _calistir(girdi, oturum, liste, durum)
+        if metin:
+            ilet(metin)  # işaretten önce: süre dolup hook kesilirse not iletilmiş sayılmaz, sonraki çağrıda yeniden gider
+        _durum_yaz(durum)
+
+
+def _calistir(girdi, oturum, liste, durum):
     tp = Path(girdi.get("transcript_path") or "")
     alt = tp.parent.name == "subagents"  # .../<oturum>/subagents/agent-<id>.jsonl
     ana = tp.parents[2] / (tp.parents[1].name + ".jsonl") if alt else tp
-    if not oturum:
-        return None
     konsey = konsey_mu(durum, oturum, ana)
 
     ajan = girdi.get("agent_id") or (tp.stem[len("agent-"):] if alt else None)  # ana oturumda boş
@@ -182,10 +181,7 @@ def _calistir(girdi):
     yeni = []
     for not_ in liste:
         nid, hedef, metin = not_["id"], not_.get("uye_id") or not_.get("hedef") or "hepsi", not_["metin"]
-        not_oturum = not_.get("oturum")
-        if not_oturum and not_oturum != oturum:
-            continue
-        if not konsey and not_oturum != oturum:
+        if not konsey and not not_.get("oturum"):
             continue
         if alici in iletilen.get(nid, []):
             continue
@@ -194,11 +190,10 @@ def _calistir(girdi):
             continue  # bu alt ajana yönelik değil
         yeni.append(f"- hedef {hedef}: {metin}")
         iletilen.setdefault(nid, []).append(alici)
-    _durum_yaz(durum)
     if not yeni:
         return None
     ek = ("Codex/Agy hedefli notları onlara ilet (çalışıyorsa durdurup notla yeniden başlat); "
-          "uyguladığın notları mudahale-arsiv.md'ye taşı." if not ajan else "İşine bu doğrultuda devam et.")
+          "mudahale.md'deki notları uygulayınca mudahale-arsiv.md'ye taşı." if not ajan else "İşine bu doğrultuda devam et.")
     return ("[KONSEY MÜDAHALE] Kullanıcı konsey panelinden (yerel, 127.0.0.1) şu notları bıraktı:\n"
             + "\n".join(yeni) + "\n" + ek)
 
@@ -206,13 +201,15 @@ def _calistir(girdi):
 def main():
     try:
         girdi = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
-        metin = calistir(girdi)
+
+        def ilet(metin):
+            sys.stdout.buffer.write(json.dumps({"hookSpecificOutput": {
+                "hookEventName": girdi.get("hook_event_name", "PostToolUse"), "additionalContext": metin}},
+                ensure_ascii=False).encode("utf-8"))
+            sys.stdout.buffer.flush()
+        calistir(girdi, ilet)
     except Exception:
         return  # hook asla oturumu bozmaz
-    if metin:
-        sys.stdout.buffer.write(json.dumps({"hookSpecificOutput": {
-            "hookEventName": girdi.get("hook_event_name", "PostToolUse"), "additionalContext": metin}},
-            ensure_ascii=False).encode("utf-8"))
 
 
 if __name__ == "__main__":
