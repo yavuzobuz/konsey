@@ -6,6 +6,7 @@ Model, ~/.konsey/takim.json içindeki aktif takımdan alınır. --cwd verilmezse
 import uuid, json, os, re, shutil, sqlite3, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 from contextlib import closing
+import belge_md
 
 ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")  # CLI renk/imleç kodları panelde çöp görünür
 KOK = Path.home() / ".konsey"
@@ -163,18 +164,39 @@ def _ekli_yollar_ayikla(gorev):
     return yollar
 
 
-def agy_ayar_yaz(yol, cwd, ek=(), gorev=""):
-    """Bu koşuya özel Agy izin ayarı: genel allow listesi + normalize cwd + ekler/önbellek/skill okuma (kalıcı ayar değişmez).
+def _is_belgeleri(gorev, ekler=()):
+    """Agy'nin izin sormadan okuyacağı belgeler: yalnız bu işin ekleri. ~/.konsey/ekler ve belge-onbellek bütün işlerin belgelerini tutar, klasörce açılmaz.
+    Panel kaydındaki ek listesi varsa metindeki ek bölümüne bakılmaz: belge ön izlemesi oraya sahte satır yazabilir."""
+    ek_kok, onbellek = (KOK / "ekler").resolve(), (KOK / "belge-onbellek").resolve()
+    yollar = []
+    for e in ekler or []:
+        y = e.get("yol") if isinstance(e, dict) else e
+        if isinstance(y, str) and y:
+            p = Path(y).resolve()
+            yollar += [p, onbellek / belge_md._sha256_metin(str(p).upper())[:32]]  # ikinci: bu belgenin MD kopyaları (belge_hazirla düzeni)
+    if not yollar:  # konsey/Telegram/elle koşu: kayıtlı ek listesi yok
+        yollar = [p for p in map(Path, _ekli_yollar_ayikla(gorev)) if not p.is_relative_to(ek_kok) and not p.is_relative_to(onbellek)]
+    # görevde tam yolu yazan panel dosyası (Telegram eki, MD yolu); adları rastgele/özet olduğundan başka işin dosyası tahmin edilemez
+    for kok in (ek_kok, onbellek):
+        for m in re.finditer(r"[\\/]+".join(map(re.escape, kok.parts[1:])) + r"[\\/][\w.\-\\/]+", str(gorev or ""), re.I):
+            p = Path(kok.anchor, m.group(0).rstrip(".")).resolve()
+            if p.is_file() and p.is_relative_to(kok):
+                yollar.append(p if kok == ek_kok or p.parent == kok else p.parent)
+    return [str(p) for p in dict.fromkeys(yollar) if p.exists()]
+
+
+def agy_ayar_yaz(yol, cwd, ek=(), gorev="", ekler=()):
+    """Bu koşuya özel Agy izin ayarı: genel allow listesi + normalize cwd + bu işin ekleri + skill okuma (kalıcı ayar değişmez).
     --settings genel listeyi değiştirir, eklemez; bu yüzden genel kurallar buraya da kopyalanır."""
     try:
         genel = json.loads((Path.home() / ".gemini" / "antigravity-cli" / "settings.json").read_text(encoding="utf-8")).get("permissions") or {}
     except (OSError, ValueError, AttributeError):
         genel = {}
-    oto = [str(Path(cwd).resolve()), str((KOK / "belge-onbellek").resolve()), str((KOK / "ekler").resolve())]
+    oto = [str(Path(cwd).resolve())]
     for sk in (Path.home() / ".agents" / "skills", Path.home() / ".claude" / "skills", Path.home() / ".codex" / "skills"):
         if sk.is_dir():
             oto.append(str(sk.resolve()))
-    oto.extend(_ekli_yollar_ayikla(gorev))
+    oto.extend(_is_belgeleri(gorev, ekler))
     allow = list(dict.fromkeys([
         *genel.get("allow", []),
         *(f"read_file({y})" for y in oto),
@@ -194,6 +216,7 @@ def agy_red_ayikla(metin, gorulen=None):
     gorulen = set() if gorulen is None else gorulen
     sonuc = []
     ev_norm = os.path.normcase(str(Path.home().resolve()))
+    depo = (KOK / "ekler").resolve()  # bütün işlerin ekleri burada: klasörce izin seçeneği sunulmaz
     for m in AGY_RED.finditer(metin):
         tur, hedef = (m.group(1), m.group(2)) if m.group(1) else ("command", m.group(3))
         hedef = hedef.strip()
@@ -208,7 +231,7 @@ def agy_red_ayikla(metin, gorulen=None):
                 p = Path(hedef)
                 if not p.is_dir():
                     ust = p.resolve().parent
-                    if ust != ust.parent and ust.is_dir() and os.path.normcase(str(ust)) != ev_norm:
+                    if ust != ust.parent and ust.is_dir() and os.path.normcase(str(ust)) != ev_norm and not ust.is_relative_to(depo) and not depo.is_relative_to(ust):
                         k_ust = f"read_file({ust})"
                         if k_ust not in gorulen and len(k_ust) <= 4000:
                             gorulen.add(k_ust)
@@ -352,7 +375,7 @@ def agy_konusma_eslestir_ve_redler(klasor, gorev, bas, bit, pre_snap, dizin=None
     return db.stem, sonuc[:8]
 
 
-def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma=""):
+def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma="", ekler=()):
     """konusma: aynı işin önceki turunun sohbet kimliği; verilirse yeni sohbet açılmaz, o sohbet sürdürülür (Agy --conversation, Codex exec resume)."""
     model = uye.get("model")
     efor_degeri = uye.get("efor", "")
@@ -376,7 +399,7 @@ def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma=""):
                 "-C", cwd, "--skip-git-repo-check", "-"], gorev
     if uye["arac"] == "agy":
         efor = ["--effort", uye["efor"]] if uye.get("efor") and agy_efor_verilir(uye["model"]) else []
-        ayar = ["--settings", agy_ayar_yaz(klasor / "agy-ayar.json", cwd, ek_izin, gorev)] if klasor else []
+        ayar = ["--settings", agy_ayar_yaz(klasor / "agy-ayar.json", cwd, ek_izin, gorev, ekler)] if klasor else []
         log = ["--log-file", str(klasor / "agy.log")] if klasor else []
         sohbet = ["--conversation", konusma] if konusma else []
         return [exe, "--model", uye["model"], *efor, *sohbet, *ayar, *log, "-p=" + gorev], None
@@ -611,7 +634,7 @@ def main(argv):
             ek_izin = json.loads(Path(arg_val(argv, "--izin-ek")).read_text(encoding="utf-8"))
             kalip = {"agy": AGY_KURAL, "codex": CODEX_MCP_KURAL}.get(uye["arac"])
             dogrula(kalip and isinstance(ek_izin, list) and (len(ek_izin) <= 24) and all((isinstance(x, str) and kalip.match(x) and (len(x) <= 4000) for x in ek_izin)), 'geçersiz ek izin')
-        cmd, stdin = komut(uye, gorev, cwd, salt_oku, klasor, ek_izin, konusma)
+        cmd, stdin = komut(uye, gorev, cwd, salt_oku, klasor, ek_izin, konusma, meta.get("ekler"))
 
         pre_snap = agy_on_anlik_goruntu() if uye["arac"] == "agy" else {}
         p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,

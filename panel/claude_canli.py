@@ -307,6 +307,7 @@ def _olay(K, m):
                 _gunluk(K["sid"], "tur hata ile bitti: " + kisalt(str(m.get("subtype") or m.get("result") or ""), 300))
             try:
                 yanit = (str(m.get("result") or "") or "\n".join(K.get("yanitlar", [])))[:24000]
+                K["yanitlar"] = []
                 alanlar = {}
                 with KAYIT_KILIT:
                     try:
@@ -317,6 +318,8 @@ def _olay(K, m):
                     if isinstance(b, dict):
                         turlar = _turlar(b)
                         if isinstance(turlar, list) and turlar and isinstance(turlar[-1], dict):
+                            # aynı turda ikinci sonuç gelebilir (izin bekleyen alt ajan ana cevaptan sonra biter): ilk cevap silinmez
+                            yanit = "\n\n".join(filter(None, [turlar[-1].get("yanit"), yanit]))[:24000]
                             turlar[-1]["yanit"] = yanit
                             alanlar["turlar"] = turlar
                 if not izin_suruyor:

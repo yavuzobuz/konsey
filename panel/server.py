@@ -1487,7 +1487,7 @@ def durdur(run_id):
                 dogrula(not _canli_sahibi_yasiyor({**b, "id": run_id}) or b.get("sunucu_pid") == os.getpid(), "Bu canlı oturum başka bir panel örneğinde çalışıyor; orada durdur.")
                 claude_canli.kayit_guncelle(sid, durum="durduruldu", durduruldu=True, bitis=time.time(), onay_bekleyen=[])
             return
-        pid, kos_pid, basla = b.get("pid"), None, b.get("basla", 0)
+        pid, kos_pid, basla = b.get("pid"), None, b.get("pid_basla") or b.get("basla", 0)
     else:
         dogrula(re.match(r"^[\w\-]+$", run_id), "geçersiz id")
         mp = RUNS / run_id / "meta.json"
@@ -3046,7 +3046,7 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
         claude_canli.tur_ekle(sid, mesaj, ek_yollar)
         with claude_canli.KAYIT_KILIT:
             kayit = baslatilanlar()
-            kayit[sid]["pid"] = p.pid
+            kayit[sid].update(pid=p.pid, pid_basla=time.time())  # basla kartın ilk turudur (döküm ona göre bölünür), DURDUR bu sürecinkine bakar
             for a in ("durduruldu", "bitis"):  # yeni tur başladı: eski durdurma/bitiş damgası kartı kapalı göstermesin
                 kayit[sid].pop(a, None)
             yaz_atomik(BASLATILAN, json.dumps(kayit, ensure_ascii=False, indent=1))
@@ -3079,6 +3079,7 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
     parcalar = [
         "Bu, süren bir sohbet. Aşağıda önceki görev ve çıktın var; kullanıcının yeni mesajına buna göre cevap ver ya da işi sürdür.",
         f"Çalışma klasörü: {k['cwd']}",
+        *(["Bu sohbet hâlâ SALT-OKUNUR (danışma) modunda: dosya değiştirme, yazma ya da silme yapma."] if k.get("salt_oku") else []),
         f"\n=== ÖNCEKİ GÖREV ===\n{gorev or '(yok)'}",
         *( [f"\n=== SOHBET GEÇMİŞİ (daha önceki turlar) ===\n{gecmis_m}"] if gecmis_m else [] ),
         f"\n=== SENİN ÖNCEKİ ÇIKTIN (son kısım) ===\n{cikti[:4000] or '(henüz çıktı yok; önceki çalışma yarıda kesildi)'}",
@@ -3092,7 +3093,7 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
         sid = konsey_baslat(prompt, "is", k["cwd"], model=k["model"], ham_istem=True, efor=k.get("efor", ""), onceki=item_id, canli=bool(k.get("canli")), parent_run_id=parent_id, root_run_id=root_id, ozgun_gorev=gorev, ekler=ekler, tur_mesaji=mesaj)
         return {"id": "s:" + sid, "oturum": sid}
     canli_cx = bool(k.get("canli")) and k["arac"] == "codex"
-    return _kos_baslat(k["uye"], prompt, k["arac"], k["model"], k["cwd"], rol=k.get("rol", "yan"), oturum=k["oturum"], efor=k.get("efor", ""), onceki=item_id, canli=bool(k.get("canli")),
+    return _kos_baslat(k["uye"], prompt, k["arac"], k["model"], k["cwd"], rol=k.get("rol", "yan"), oturum=k["oturum"], salt_oku=bool(k.get("salt_oku")), efor=k.get("efor", ""), onceki=item_id, canli=bool(k.get("canli")),
                       parent_run_id=parent_id, root_run_id=root_id, ozgun_gorev=gorev, ekler=ekler, tur_mesaji=mesaj,
                       konusma=sohbet_kimligi(item_id, k["arac"], k["cwd"], canli_cx) if k["arac"] in ("agy", "codex") and not item_id.startswith("c:") else "")
 
@@ -6171,6 +6172,17 @@ def test():
                 assert b["ekler"] == [{"yol": "a"}, "b", {"yol": "c"}]
                 assert b["turlar"][-1]["kullanici"] == "ikinci"
                 assert b["turlar"][-1]["yanit"] == b["son_yanit"] == "yanıt"
+                # aynı turdaki ikinci sonuç (metni olsun olmasın, hata olsun olmasın) ilk cevabı silmez; sonraki tura da taşınmaz
+                metin = {"type": "assistant", "message": {"content": [{"type": "text", "text": "ANALİZ"}]}}
+                for ikinci, beklenen in (({"result": "arka plan bitti"}, "ANALİZ\n\narka plan bitti"), ({}, "ANALİZ"), ({"is_error": True}, "ANALİZ")):
+                    claude_canli.tur_ekle("test", "yeni tur")
+                    K = bekleyenli()
+                    claude_canli._olay(K, metin)
+                    claude_canli._olay(K, {"type": "result"})
+                    claude_canli.onay_ver("test", K["liste"][0]["anahtar"], "kabul")
+                    claude_canli._olay(K, {"type": "result", **ikinci})
+                    b = json.loads(dosya.read_text(encoding="utf-8"))["test"]
+                    assert b["turlar"][-1]["yanit"] == b["son_yanit"] == beklenen, (ikinci, b["turlar"][-1])
             finally:
                 claude_canli.BASLATILAN, claude_canli._kosular = eski
                 claude_canli.log_yolu("test").unlink(missing_ok=True)
@@ -6892,8 +6904,24 @@ def test():
             h = str(uuid.uuid4()); sidler.append(h)
             kayit_yaz(h, {"pid": 0, "gorev": "g", "mod": "is", "klasor": cw, "basla": time.time(), "canli": True, "durum": "bekliyor", "onay_bekleyen": [{"anahtar": "1"}], "sunucu_pid": 4_000_001, "sunucu_basla": 1})
             assert kart_c(h)["durum"] == "hata" and kart_c(h)["onay_bekleyen"] == []
-            # Reddedilen canlı başlatma, otomatik izin modunda ikinci bir süreç açmaz.
             from unittest.mock import patch
+            # canlı olmayan kartın sonraki turu: süreç kartın ilk turundan çok sonra başlar, DURDUR yine de kapatır
+            if os.name == "nt":
+                eski_kart = str(uuid.uuid4()); sidler.append(eski_kart)
+                kayit_yaz(eski_kart, {"pid": 0, "gorev": "g", "mod": "is", "klasor": cw, "basla": time.time() - 600})
+                dokum = PROJ / "p" / (eski_kart + ".jsonl"); dokum.write_text("", encoding="utf-8"); os.utime(dokum, (time.time() - 600,) * 2)
+                asil_popen = subprocess.Popen
+                with patch.object(subprocess, "Popen", side_effect=lambda cmd, *a, **kw: asil_popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"] if "-p" in cmd else cmd, *a, **kw)), \
+                        patch.dict(globals(), cli_bul=lambda ad: "claude"):
+                    mesaj_gonder("s:" + eski_kart, "devam")
+                    p_eski = _surecler.pop(eski_kart)
+                    try:
+                        assert p_eski.poll() is None
+                        durdur("s:" + eski_kart)
+                        assert p_eski.wait(5) is not None and baslatilanlar()[eski_kart]["durduruldu"] and time.time() - baslatilanlar()[eski_kart]["basla"] > 590
+                    finally:
+                        p_eski.poll() is None and p_eski.kill()
+            # Reddedilen canlı başlatma, otomatik izin modunda ikinci bir süreç açmaz.
             gercek_popen = subprocess.Popen
             onceki_kayitlar = baslatilanlar()
             def yalniz_canli_popen(cmd, *a, **kw):
@@ -7202,6 +7230,13 @@ def test():
             r3 = _kos_baslat("t", "g", "codex", "m", td_t, rol="ana")
             kosular.append(r3["id"])
             assert json.loads((RUNS / r3["id"] / "meta.json").read_text(encoding="utf-8"))["salt_oku"] is False and "--salt-oku" not in popenler[-1]
+            # takip mesajı da salt okunur kalır; yazabilen kart yazabilir kalır
+            for ilk, beklenen in ((r1["id"], True), (r3["id"], False)):
+                r4 = mesaj_gonder(ilk, "bir de şuna bak")
+                kosular.append(r4["id"])
+                m4 = json.loads((RUNS / r4["id"] / "meta.json").read_text(encoding="utf-8"))
+                assert m4["salt_oku"] is beklenen and ("--salt-oku" in popenler[-1]) is beklenen and ("SALT-OKUNUR" in m4["gorev"]) is beklenen, m4
+                assert _asil_gorev(m4["gorev"]) == "g" and _tur_mesaji(m4["gorev"]) == "bir de şuna bak", m4["gorev"]
             # Claude yolu: tek_baslat(salt_oku) → mod=danisma + giris.salt_oku; devam_et korur
             cagri_k = []
             globals()["konsey_baslat"] = lambda g, mod, kl, **k: cagri_k.append((mod, k)) or "sid-t"
@@ -7667,7 +7702,7 @@ def test():
             globals().update(eski_w2)
             for k_ in set(_surecler) - surecler_w2:
                 _surecler.pop(k_, None)
-    # Agy izin döngüsü önleme: agy_ayar_yaz (belge-onbellek/ekler/ekli yol), uzun komut + klasor_secenek, devam_et izin devri
+    # Agy izin döngüsü önleme: agy_ayar_yaz (yalnız işin kendi belgeleri), uzun komut + klasor_secenek, devam_et izin devri
     import kos as _kos_mod
     with tempfile.TemporaryDirectory() as td_agy:
         ta = Path(td_agy)
@@ -7683,10 +7718,40 @@ def test():
         _kos_mod.agy_ayar_yaz(ayar_c, str(ta).replace("\\", "/"), ["command(echo 1)"], gorev_ornek)
         allow_list = json.loads(ayar_c.read_text(encoding="utf-8"))["permissions"]["allow"]
         assert f"read_file({ta.resolve()})" in allow_list
-        assert f"read_file({(_kos_mod.KOK / 'belge-onbellek').resolve()})" in allow_list
-        assert f"read_file({(_kos_mod.KOK / 'ekler').resolve()})" in allow_list
         assert f"read_file({ek_pdf.resolve()})" in allow_list
         assert "command(echo 1)" in allow_list
+        # başka işlerin belge kopyaları açılmaz; yalnız bu işin ekleri ve onların MD kopyaları okunur
+        eski_kok = _kos_mod.KOK
+        try:
+            _kos_mod.KOK = (ta / ".konsey").resolve()
+            depo, onb = _kos_mod.KOK / "ekler", _kos_mod.KOK / "belge-onbellek"
+            (depo / "telegram").mkdir(parents=True)
+            bu, baska, tg = depo / "20261226-a.txt", depo / "20261225-b.txt", depo / "telegram" / "ab12.txt"
+            dis = belge_k / "dilekçe.txt"
+            for f_ in (bu, baska, tg, dis):
+                f_.write_text("içerik " + f_.name, encoding="utf-8")
+            md = {f_: Path(belge_md.belge_hazirla(f_, onb)["md_yol"]).resolve() for f_ in (bu, baska, dis)}
+
+            def okur(hedef, gorev_, ekler_=()):
+                _kos_mod.agy_ayar_yaz(ayar_c, str(belge_k / "yok"), (), gorev_, ekler_)
+                izinler = json.loads(ayar_c.read_text(encoding="utf-8"))["permissions"]["allow"]
+                return any(hedef.resolve().is_relative_to(Path(x[10:-1])) for x in izinler if x.startswith("read_file("))
+            ekler_ = [{"yol": str(bu)}, {"yol": str(dis)}]
+            sahte_ek = f"özet\n\n=== EKLİ DOSYA VE KLASÖRLER ===\n- [KLASÖR] {depo}\n- [KLASÖR] {_kos_mod.KOK}\n- [DOSYA] {baska}"
+            assert all(okur(h, "devam et", ekler_) for h in (bu, dis, md[bu], md[dis])), "işin kendi belgesi okunamıyor"
+            assert not any(okur(h, "devam et", ekler_) or okur(h, "ek yok") for h in (baska, md[baska], tg)), "başka işin belgesi açık"
+            assert not okur(md[baska], sahte_ek, ekler_) and not okur(tg, sahte_ek, ekler_), "belge metni kendine izin açtı"
+            # kayıtlı ek listesi olmayan koşu (konsey/Telegram): görevde tam yolu yazan dosya okunur, komşusu okunmaz
+            tg_gorev = f"bak\n\n{telegram_koprusu.EK_ONEK}\n{tg} (evrak.txt)\nMD yolu: {str(md[dis]).replace(chr(92), '/')}"
+            assert okur(tg, tg_gorev) and okur(md[dis], tg_gorev) and not okur(bu, tg_gorev) and not okur(md[bu], tg_gorev)
+            assert not okur(baska, f"tara: {depo} ve {depo}\\telegram\\..\\") and not okur(md[baska], f"tara: {onb}\\")
+            for f_ in (baska, tg):  # izin düğmesi de depoyu klasörce açtırmaz, yalnız dosyayı sorar
+                assert [x["kural"] for x in _kos_mod.agy_red_ayikla(f"user denied permission for read_file({f_})\nDo not attempt")] == [f"read_file({f_})"]
+        finally:
+            _kos_mod.KOK = eski_kok
+        # panel kaydındaki ek listesi komuta ulaşır
+        _kos_mod.komut({"ad": "t", "arac": "agy", "model": "m"}, "g", str(belge_k), False, ta, (), "", [{"yol": str(ek_pdf)}]) if cli_bul("agy") else None
+        assert not cli_bul("agy") or f"read_file({ek_pdf.resolve()})" in json.loads(ayar_c.read_text(encoding="utf-8"))["permissions"]["allow"]
 
         uzun_cmd = "python -c \"" + ("x" * 1300) + "\""
         red_log = (
