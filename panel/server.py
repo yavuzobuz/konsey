@@ -298,6 +298,8 @@ def _kullanici_olay(d, ts):
     sarmal = "Görev (kullanıcı konsey panelinden verdi):"  # panelin kendi eklediği başlık (bkz. konsey_baslat): kullanıcının yazdığı kısmı al
     if sarmal in metin:
         metin = metin.split(sarmal, 1)[1].strip()
+    if metin.startswith("Bu, süren bir sohbet"):  # _devam_istemi sarmalayıcısı
+        metin = _tur_mesaji(metin)
     if len(metin) > 4000:
         metin = metin[:4000] + " …"  # kisalt() boşlukları tek aralığa indirir; çok satırlı mesaj satır başlarını korusun
     return {"ts": ts, "tur": "kullanici", "metin": "kullanıcı: " + metin} if metin else None
@@ -2990,6 +2992,23 @@ def terminal_calistir(komut, cwd, sure=60):
     return {"cikti": metin.rstrip()[:200_000], "cwd": yeni, "kod": p.returncode, "sure": sure_gecen, "zamanasimi": zamanasimi, "arkaplan": arkaplan}
 
 
+def _devam_istemi(item_id, k, gorev, cikti, mesaj, ekler, onek=""):
+    """Önceki oturumu sürdüremeyen yeni oturuma verilen istem: önceki görev, geçmiş, son çıktı ve kullanıcının yeni mesajı."""
+    gecmis_m = sohbet_gecmisi(item_id, butce=6000)
+    parcalar = [
+        onek + "Bu, süren bir sohbet. Aşağıda önceki görev ve çıktın var; kullanıcının yeni mesajına buna göre cevap ver ya da işi sürdür.",
+        f"Çalışma klasörü: {k['cwd']}",
+        *(["Bu sohbet hâlâ SALT-OKUNUR (danışma) modunda: dosya değiştirme, yazma ya da silme yapma."] if k.get("salt_oku") else []),
+        f"\n=== ÖNCEKİ GÖREV ===\n{gorev or '(yok)'}",
+        *( [f"\n=== SOHBET GEÇMİŞİ (daha önceki turlar) ===\n{gecmis_m}"] if gecmis_m else [] ),
+        f"\n=== SENİN ÖNCEKİ ÇIKTIN (son kısım) ===\n{cikti[:4000] or '(henüz çıktı yok; önceki çalışma yarıda kesildi)'}",
+        f"\n=== KULLANICININ YENİ MESAJI ===\n{mesaj}"]
+    korunan = _korunan_ekler(item_id, ekler)
+    if korunan:
+        parcalar.append(korunan)
+    return _devam_butcesi(parcalar, gorev, item_id)
+
+
 def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
     """Çekmecedeki sohbet kutusu: panelden başlatılan Claude oturumunda --resume ile aynı oturumu sürdürür;
     diğer çalıştırmalarda (Codex/Agy/OpenCode/alt ajan) önceki görev + çıktıyı bağlam yaparak aynı modelde yeni tur açar."""
@@ -3017,11 +3036,15 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
             try:
                 if claude_canli.mesaj(sid, canli_istem, ek_yollar):
                     return {"id": item_id, "oturum": sid}
-                dogrula(glob.glob(str(PROJ / "*" / f"{cli}.jsonl")), "oturum dökümü henüz oluşmadı")
+                dokum = bool(glob.glob(str(PROJ / "*" / f"{cli}.jsonl")))
+                if not dokum:  # Claude dökümü yazmadan (ilk 8-40 sn) durdurulmuş: --resume edilecek oturum yok, aynı kartta yeni oturum açılır
+                    dogrula(cli == sid, "oturum dökümü henüz oluşmadı")
+                    canli_istem = _devam_istemi(item_id, k, b.get("ozgun_gorev") or _asil_gorev(b.get("gorev")), b.get("son_yanit") or "", mesaj, ekler,
+                                                _konsey_istem_oneki(b.get("mod"), b["klasor"]) if b.get("plan") else "")
                 _claude_onceki_turu_kaydet(sid, b)
                 claude_canli.kayit_guncelle(sid, sil=("bitis", "uyari"), canli=True, durum="calisiyor", durduruldu=False, onay_bekleyen=[], sunucu_pid=os.getpid(), sunucu_basla=_sunucu_basla())
                 geri_alma = claude_canli.tur_ekle(sid, mesaj, ek_yollar)
-                claude_canli.baslat(sid, canli_istem, b.get("model"), b["klasor"], b.get("efor", ""), resume=True, cli_sid=cli if cli != sid else "")
+                claude_canli.baslat(sid, canli_istem, b.get("model"), b["klasor"], b.get("efor", ""), resume=dokum, cli_sid=cli if cli != sid else "")
                 return {"id": item_id, "oturum": sid}
             except claude_canli.CanliHata as e:
                 claude_canli.tur_geri_al(sid, geri_alma)
@@ -3085,19 +3108,7 @@ def mesaj_gonder(item_id, mesaj, ekler=None, md_cevir=True):
     dogrula(k["cwd"], "çalışma klasörü bulunamadı")
     dogrula(MODEL_ID.match(str(k["model"])), "bu kayıtta geçerli bir model yok")
     gorev = dict(_zincir_kayitlari(item_id)).get(item_id, k).get("ozgun_gorev") or _asil_gorev(k["gorev"])
-    gecmis_m = sohbet_gecmisi(item_id, butce=6000)
-    parcalar = [
-        "Bu, süren bir sohbet. Aşağıda önceki görev ve çıktın var; kullanıcının yeni mesajına buna göre cevap ver ya da işi sürdür.",
-        f"Çalışma klasörü: {k['cwd']}",
-        *(["Bu sohbet hâlâ SALT-OKUNUR (danışma) modunda: dosya değiştirme, yazma ya da silme yapma."] if k.get("salt_oku") else []),
-        f"\n=== ÖNCEKİ GÖREV ===\n{gorev or '(yok)'}",
-        *( [f"\n=== SOHBET GEÇMİŞİ (daha önceki turlar) ===\n{gecmis_m}"] if gecmis_m else [] ),
-        f"\n=== SENİN ÖNCEKİ ÇIKTIN (son kısım) ===\n{cikti[:4000] or '(henüz çıktı yok; önceki çalışma yarıda kesildi)'}",
-        f"\n=== KULLANICININ YENİ MESAJI ===\n{mesaj}"]
-    korunan = _korunan_ekler(item_id, ekler)
-    if korunan:
-        parcalar.append(korunan)
-    prompt = _devam_butcesi(parcalar, gorev, item_id)
+    prompt = _devam_istemi(item_id, k, gorev, cikti, mesaj, ekler)
     parent_id, root_id = _bag_bul(item_id)
     if k["arac"] == "claude":
         sid = konsey_baslat(prompt, "is", k["cwd"], model=k["model"], ham_istem=True, efor=k.get("efor", ""), onceki=item_id, canli=bool(k.get("canli")), parent_run_id=parent_id, root_run_id=root_id, ozgun_gorev=gorev, ekler=ekler, tur_mesaji=mesaj)
@@ -6983,6 +6994,23 @@ def test():
             bekle_c(lambda: kart_c(e)["durum"] == "bitti", "resume bitti")
             son_bas = [m for m in gelen() if "baslangic" in m][-1]["baslangic"]
             assert len([m for m in gelen() if "baslangic" in m]) == n_bas + 1 and "--resume" in son_bas and e in son_bas and "--session-id" not in son_bas and not baslatilanlar()[e].get("durduruldu")
+            # döküm yazılmadan durdurulan kart: sonraki mesaj aynı kartta yeni oturum açar, ilk görev birlikte gider
+            for ekip in (False, True):
+                e2 = baslat_c("UZUN ilk görev"); (PROJ / "p" / (e2 + ".jsonl")).unlink()
+                bekle_c(lambda: kart_c(e2)["durum"] == "bekliyor", "erken bekliyor")
+                durdur("s:" + e2)
+                bekle_c(lambda: kart_c(e2)["durum"] == "durduruldu", "erken durduruldu")
+                if ekip: claude_canli.kayit_guncelle(e2, plan={"mod": "is"})
+                assert mesaj_gonder("s:" + e2, "yeni mesaj")["id"] == "s:" + e2
+                bekle_c(lambda: kart_c(e2)["durum"] == "bekliyor", "yeni oturum bekliyor")
+                claude_canli.onay_ver(e2, kart_c(e2)["onay_bekleyen"][0]["anahtar"], "kabul")
+                bekle_c(lambda: kart_c(e2)["durum"] == "bitti", "erken durdurulan bitti")
+                son_bas = [m for m in gelen() if "baslangic" in m][-1]["baslangic"]
+                assert "--session-id" in son_bas and e2 in son_bas and "--resume" not in son_bas, son_bas
+                ist = [m for m in gelen() if m.get("type") == "user"][-1]["message"]["content"]
+                assert ist.startswith("/konsey " if ekip else "Bu, süren bir sohbet") and ist.count("ilk görev") == 1 and _tur_mesaji(ist) == "yeni mesaj", ist
+                assert _kullanici_olay({"message": {"content": ist}}, "")["metin"] == "kullanıcı: yeni mesaj"
+                assert [t["kullanici"] for t in baslatilanlar()[e2]["turlar"]] == ["UZUN ilk görev", "yeni mesaj"]
             # süreç ölürse kart hata olur
             f = baslat_c("OLUR")
             bekle_c(lambda: kart_c(f)["durum"] == "hata", "süreç ölümü")
