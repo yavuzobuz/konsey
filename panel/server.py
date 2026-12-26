@@ -6105,13 +6105,58 @@ def test():
                     claude_canli._olay(K, {"type": "result"})
                     assert K["tur_bitti"].is_set()
 
+                giden = []  # panelin claude'a yazdığı yanıtlar
+
+                istek = {"type": "control_request", "request_id": "r", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "x"}}}
+                iptal = {"type": "control_cancel_request", "request_id": "r"}
+
+                def bekleyenli(once_sonuc=False):
+                    giden.clear()
+                    K = {"sid": "test", "init": threading.Event(), "tur_bitti": threading.Event(), "tur_acik": True, "bekleyen": {}, "liste": [],
+                         "p": SimpleNamespace(pid=1, poll=lambda: None, stdin=SimpleNamespace(write=lambda b: giden.append(json.loads(b)["response"]), flush=lambda: None))}
+                    claude_canli._kosular["test"] = K
+                    if once_sonuc:
+                        claude_canli._olay(K, {"type": "result"})
+                    claude_canli._olay(K, istek)
+                    return K
+
                 # arka plandaki alt ajanın izin isteği ana turun sonucuyla silinmemeli
-                K = {"sid": "test", "p": SimpleNamespace(pid=1), "init": threading.Event(), "tur_bitti": threading.Event(),
-                     "tur_acik": True, "bekleyen": {"a": {"rid": "r"}}, "liste": [{"anahtar": "a"}]}
+                K = bekleyenli()
                 claude_canli._olay(K, {"type": "result"})
                 assert K["bekleyen"] and K["liste"] and K["tur_acik"] and K["durum"] == "bekliyor" and not K["tur_bitti"].is_set()
+                # hata ile bitişte bekleyen istek sessizce silinmez: claude'a ret gider
                 claude_canli._olay(K, {"type": "result", "is_error": True})
                 assert not K["bekleyen"] and K["durum"] == "hata" and K["tur_bitti"].is_set()
+                assert [(g["request_id"], g["response"]["behavior"]) for g in giden] == [("r", "deny")], giden
+                # ana tur bitmişken (sonuç istekten önce ya da sonra) geri çekilen istek kartı 'calisiyor'da bırakmaz
+                for once_sonuc in (False, True):
+                    K = bekleyenli(once_sonuc)
+                    if not once_sonuc:
+                        claude_canli._olay(K, {"type": "result"})
+                    claude_canli._olay(K, {"type": "assistant", "parent_tool_use_id": "alt", "message": None})
+                    claude_canli._olay(K, iptal)
+                    assert K["durum"] == "bitti" and not K["tur_acik"] and K["tur_bitti"].is_set() and not giden, (once_sonuc, K)
+                # ana tur sürüyorsa (hiç bitmedi / yenisi başladı) geri çekilen istek turu kapatmaz
+                for yeni_tur in (False, True):
+                    K = bekleyenli()
+                    if yeni_tur:
+                        claude_canli._olay(K, {"type": "result"})
+                        claude_canli._olay(K, {"type": "assistant", "message": None})
+                    claude_canli._olay(K, iptal)
+                    assert K["durum"] == "calisiyor" and K["tur_acik"], (yeni_tur, K)
+                # izin verilince ajan sürer, tur ikinci sonuçla biter
+                K = bekleyenli()
+                claude_canli._olay(K, {"type": "result"})
+                claude_canli.onay_ver("test", K["liste"][0]["anahtar"], "kabul")
+                assert K["durum"] == "calisiyor" and K["tur_acik"] and giden[0]["response"]["behavior"] == "allow"
+                claude_canli._olay(K, {"type": "result"})
+                assert K["durum"] == "bitti" and not K["tur_acik"]
+                # araya onay girse de sonraki isteğin geri çekilmesi kartı kilitlemez
+                K = bekleyenli(True)
+                claude_canli.onay_ver("test", K["liste"][0]["anahtar"], "kabul")
+                claude_canli._olay(K, istek)
+                claude_canli._olay(K, iptal)
+                assert K["durum"] == "bitti" and not K["tur_acik"], K
 
                 for icerik in (None, "", "{}", "[]"):
                     if icerik is not None:
@@ -6128,6 +6173,7 @@ def test():
                 assert b["turlar"][-1]["yanit"] == b["son_yanit"] == "yanıt"
             finally:
                 claude_canli.BASLATILAN, claude_canli._kosular = eski
+                claude_canli.log_yolu("test").unlink(missing_ok=True)
 
     canli_codex_model_test()
     canli_claude_kayit_test()

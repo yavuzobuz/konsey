@@ -270,16 +270,25 @@ def _olay(K, m):
         with _kilit:
             K["bekleyen"].pop(next((a for a, b in K["bekleyen"].items() if b["rid"] == m.get("request_id")), None), None)
             K["liste"] = [x for x in K["liste"] if x["anahtar"] in K["bekleyen"]]
+            ek = {}
             if not K["bekleyen"] and K["tur_acik"]:
-                K["durum"] = "calisiyor"
-            _kaydet(K)
+                if K.get("ana_bitti"):  # ana tur zaten bitmişti, yalnız bu izin bekleniyordu: başka sonuç gelmeyebilir, kart 'calisiyor'da kilitlenmesin
+                    K.update(tur_acik=False, durum="bitti", son_islem=time.time())
+                    K["tur_bitti"].set()
+                    ek["bitis"] = time.time()
+                else:
+                    K["durum"] = "calisiyor"
+            _kaydet(K, **ek)
     elif t == "assistant":
+        if not m.get("parent_tool_use_id"):  # alt ajanın değil, ana ajanın mesajı: yeni bir ana tur sürüyor
+            K["ana_bitti"] = False
         msg = m.get("message")
         content = msg.get("content") if isinstance(msg, dict) else []
         if isinstance(content, list):
             K.setdefault("yanitlar", []).extend(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
     elif t == "result":
         with _kilit:
+            K["ana_bitti"] = True  # ana sonuç geldi; ana ajan yeniden konuşana ya da kullanıcı yazana dek geçerli
             if not K["tur_acik"]:
                 return
             K["son_islem"] = time.time()
@@ -287,6 +296,11 @@ def _olay(K, m):
             # ana tur biterken yanıtsız istek arka plandaki alt ajanındır: silinirse panelde izin alanı kaybolur, ajan sonsuza dek bekler
             izin_suruyor = bool(K["bekleyen"]) and not hata
             if not izin_suruyor:
+                for b in K["bekleyen"].values():  # yalnız hatada dolu olur: yanıtsız silinen istek alt ajanı asılı bırakır
+                    try:
+                        _gonder(K, {"type": "control_response", "response": {"subtype": "success", "request_id": b["rid"], "response": {"behavior": "deny", "message": "Ana tur hata ile bitti; istek panel tarafından reddedildi."}}})
+                    except CanliHata:
+                        break  # süreç kapanmış: yanıt bekleyen de yok
                 K["bekleyen"].clear(); K["liste"] = []; K["tur_acik"] = False
             K["durum"] = "hata" if hata else "bekliyor" if izin_suruyor else "bitti"
             if hata:
@@ -417,7 +431,7 @@ def mesaj(sid, metin, ekler_yol=None):
             tur_geri_al(sid, geri_alma)
             raise
         K["yanitlar"] = []
-        K.update(tur_acik=True, durum="calisiyor", son_islem=time.time())
+        K.update(tur_acik=True, ana_bitti=False, durum="calisiyor", son_islem=time.time())
         K["tur_bitti"].clear()
         _gunluk(sid, "kullanıcı: " + kisalt(metin, 500))
         _kaydet(K, sil=("bitis",), durduruldu=False)
