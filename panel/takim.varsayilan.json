@@ -1,15 +1,19 @@
 {
- "aktif": "varsayilan",
+ "aktif": "kademeli",
  "takimlar": {
-  "varsayilan": {"uyeler": [
-   {"ad": "sonnet", "rol": "ana", "arac": "claude", "model": "sonnet", "acik": true},
-   {"ad": "opus", "rol": "danisman", "arac": "claude", "model": "opus", "acik": true},
-   {"ad": "codex", "rol": "yan", "arac": "codex", "model": "gpt-6.2-sol", "acik": true},
-   {"ad": "agy", "rol": "yan", "arac": "agy", "model": "gemini-4-neon-high", "acik": true}
+  "kademeli": {"uyeler": [
+   {"ad": "haiku", "rol": "yan", "arac": "claude", "model": "haiku", "acik": true, "efor": "low"},
+   {"ad": "luna", "rol": "yan", "arac": "codex", "model": "gpt-6-luna", "acik": false, "efor": "low"},
+   {"ad": "sonnet", "rol": "ana", "arac": "claude", "model": "sonnet", "acik": true, "efor": "medium"},
+   {"ad": "sol", "rol": "yan", "arac": "codex", "model": "gpt-6.2-sol", "acik": true, "efor": "medium"},
+   {"ad": "opus", "rol": "danisman", "arac": "claude", "model": "opus", "acik": true, "efor": "high"},
+   {"ad": "astra", "rol": "danisman", "arac": "codex", "model": "gpt-6.3-astra", "acik": true, "efor": "high"},
+   {"ad": "agy", "rol": "yan", "arac": "agy", "model": "gemini-4-neon-high", "acik": false}
   ]},
   "yalniz-claude": {"uyeler": [
-   {"ad": "sonnet", "rol": "ana", "arac": "claude", "model": "sonnet", "acik": true},
-   {"ad": "opus", "rol": "danisman", "arac": "claude", "model": "opus", "acik": true}
+   {"ad": "haiku", "rol": "yan", "arac": "claude", "model": "haiku", "acik": true, "efor": "low"},
+   {"ad": "sonnet", "rol": "ana", "arac": "claude", "model": "sonnet", "acik": true, "efor": "medium"},
+   {"ad": "opus", "rol": "danisman", "arac": "claude", "model": "opus", "acik": true, "efor": "high"}
   ]}
  }
 }

@@ -6591,6 +6591,12 @@ def test():
     cx_cmd = kos.komut({"ad": "t", "arac": "codex", "model": "gpt-sol", "efor": "high"}, "g", r"C:\calisma", False, None, ["mcp:composio/COMPOSIO_MULTI_EXECUTE_TOOL"])[0]
     assert 'mcp_servers.composio.tools.COMPOSIO_MULTI_EXECUTE_TOOL.approval_mode="approve"' in cx_cmd and cx_cmd[cx_cmd.index("exec") + 1] == "-m", cx_cmd
     assert not any("approval_mode" in a for a in kos.komut({"ad": "t", "arac": "codex", "model": "gpt-sol"}, "g", r"C:\calisma", False)[0])
+    # Claude üyesi: yazar/salt okur izinleri, sohbet kimliği, basit kademede MCP'siz açılış
+    cl_yaz, cl_oku = (kos.komut({"ad": "t", "arac": "claude", "model": m_, "efor": "low"}, "g", r"C:\calisma", so_, None, (), ko_, (), "yeni-kimlik")[0]
+                      for m_, so_, ko_ in (("haiku", False, ""), ("opus", True, "eski-kimlik")))
+    assert "--strict-mcp-config" in cl_yaz and cl_yaz[cl_yaz.index("--session-id") + 1] == "yeni-kimlik" and "acceptEdits" in cl_yaz
+    assert "--strict-mcp-config" not in cl_oku and cl_oku[cl_oku.index("--resume") + 1] == "eski-kimlik" and "plan" in cl_oku and "Write" in cl_oku
+    assert kos.son_yanit_ayikla("claude", "Yanıt\n") == "Yanıt"
     for kotu in (["mcp:a.b/c"], ["mcp:a/b\"; x"], ["read_file(C:\\x)"], ["mcp:/c"], ["mcp(a/b)"]):
         try:
             kos.komut({"ad": "t", "arac": "codex", "model": "gpt-sol"}, "g", r"C:\calisma", False, None, kotu)

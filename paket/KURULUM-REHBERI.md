@@ -55,6 +55,7 @@ Kur.bat'ın yaptıkları (başka bir şeye dokunmaz):
 | Ne | Nereye |
 |---|---|
 | Konsey skill'i (`/konsey` komutu) ve panel | `%USERPROFILE%\.claude\skills\konsey\` |
+| Aynı skill metni, diğer CLI'lar için | `%USERPROFILE%\.codex\skills\konsey\` ve `%USERPROFILE%\.agents\skills\konsey\` |
 | Veri klasörü (takım ayarı, anahtarlar, çalışma kayıtları) | `%USERPROFILE%\.konsey\` |
 | Masaüstü kısayolu | Masaüstü → `Konsey.lnk` |
 | Eski kurulumun yedeği (varsa) | `%USERPROFILE%\.konsey\yedek\` |

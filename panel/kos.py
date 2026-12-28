@@ -1,7 +1,8 @@
-"""Konsey çalıştırıcısı: Codex/Agy'yi çalıştırır, çıktıyı hem ekrana hem ~/.konsey/runs/ altına yazar.
+"""Konsey çalıştırıcısı: Claude/Codex/Agy/OpenCode üyesini çalıştırır, çıktıyı hem ekrana hem ~/.konsey/runs/ altına yazar.
 
-Kullanım:  py -3 kos.py <uye-adi> <gorev.txt> [--cwd KLASOR] [--salt-oku]
-Model, ~/.konsey/takim.json içindeki aktif takımdan alınır. --cwd verilmezse paneldeki çalışma klasörü kullanılır.
+Kullanım:  py -3 kos.py <uye-adi> <gorev.txt> [--cwd KLASOR] [--salt-oku] [--model M] [--efor E] [--rol R] [--konusma KIMLIK]
+Model, efor ve rol ~/.konsey/takim.json içindeki aktif takımdan gelir; --model/--efor/--rol yalnız bu koşu için değiştirir.
+--cwd verilmezse paneldeki çalışma klasörü kullanılır. --konusma, bitişte yazılan kimlikle aynı sohbeti sürdürür.
 """
 import uuid, json, os, re, shutil, sqlite3, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
@@ -15,7 +16,7 @@ RUNS = KOK / "runs"
 
 def son_yanit_ayikla(arac, ham, durum="bitti"):
     """CLI çıktısından saklanabilir son yanıtı ayıklar."""
-    if durum == "hata" or not ham or arac not in ("agy", "openrouter", "codex", "opencode"):
+    if durum == "hata" or not ham or arac not in ("claude", "agy", "openrouter", "codex", "opencode"):
         return ""
     metin = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", ham).replace("\r\n", "\n").replace("\r", "\n").strip()
     hata_onekleri = ("jetski: no output produced", "ERROR:", "HTTP 4", "HTTP 5", "Traceback ")
@@ -91,6 +92,9 @@ ROL_ONEK = {
     "gozlemci": "ROLÜN: GÖZLEMCİ. Yalnızca incele ve izle. Dosya DEĞİŞTİRME, işe karışma; gördüğün risk, çelişki ve eksikleri kısa maddelerle bildir.\n\n",
     "arastirmaci": "ROLÜN: ARAŞTIRMACI. Konuyu araştır, kaynakları ve bulguları özetle; kaynağı belli olmayanı olgu gibi yazma. Çalışma dosyalarını DEĞİŞTİRME.\n\n",
 }
+UYE_ONEK = ("SEN KONSEYİN BİR ÜYESİSİN. Yalnız aşağıdaki görevi yap. 'konsey' becerisini çağırma, alt ajan ya da başka yapay zekâ CLI'ı başlatma. "
+            "Boş komut çıktısı sonuç değildir, komut hâlâ sürüyor olabilir: bittiğini ve çıkış kodunu gör; bitmediyse oturumunu bekle, yine boşsa ikinci bir komutla doğrula. "
+            "Yapamadığın ya da doğrulamadığın şeyi açıkça yaz.\n\n")
 SALT_OKU_ROLLER = ("yonetici", "denetci", "gozlemci", "arastirmaci")  # yazmaması gereken roller; Codex'te sandbox read-only olur
 
 
@@ -385,8 +389,9 @@ def agy_konusma_eslestir_ve_redler(klasor, gorev, bas, bit, pre_snap, dizin=None
     return db.stem, sonuc[:8]
 
 
-def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma="", ekler=()):
-    """konusma: aynı işin önceki turunun sohbet kimliği; verilirse yeni sohbet açılmaz, o sohbet sürdürülür (Agy --conversation, Codex exec resume)."""
+def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma="", ekler=(), yeni_oturum=""):
+    """konusma: aynı işin önceki turunun sohbet kimliği; verilirse yeni sohbet açılmaz, o sohbet sürdürülür (Agy --conversation, Codex exec resume, Claude --resume).
+    yeni_oturum: Claude'un yeni sohbetine verilecek kimlik."""
     model = uye.get("model")
     efor_degeri = uye.get("efor", "")
     dogrula(isinstance(model, str) and re.fullmatch(r"[\w\-.:/]{1,80}", model), "geçersiz model")
@@ -396,6 +401,12 @@ def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma="", ekler=
         dogrula(exe and Path(exe).suffix.lower() not in (".cmd", ".bat"),
                 "Görev argümanını güvenle aktarmak için .exe CLI gereklidir.")
     exe = exe or uye["arac"]
+    if uye["arac"] == "claude":
+        oturum = ["--resume", konusma] if konusma else ["--session-id", yeni_oturum] if yeni_oturum else []
+        # Haiku basit iş üyesidir: MCP sunucularını beklemek 2 sn'lik yanıtı 100 sn'nin üstüne çıkarıyor (ölçüldü)
+        mcp = ["--strict-mcp-config"] if "haiku" in model else []
+        izin = ["--permission-mode", "plan", "--disallowedTools", "Edit", "Write", "NotebookEdit"] if salt_oku else ["--permission-mode", "acceptEdits"]
+        return [exe, "-p", "--model", model, *(["--effort", efor_degeri] if efor_degeri else []), *oturum, *mcp, *izin], gorev
     if uye["arac"] == "codex":
         efor = ["-c", f'model_reasoning_effort="{uye["efor"]}"'] if uye.get("efor") else []
         for k in ek_izin:  # kullanıcının kartta onayladığı MCP araçları, yalnız bu koşu için
@@ -416,7 +427,7 @@ def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma="", ekler=
     if uye["arac"] == "opencode":
         dogrula(not gorev.startswith("-"), "OpenCode görevi tire ile başlayamaz.")
         return [exe, "run", "-m", f"opencode/{uye['model']}", gorev], None
-    sys.exit(f"'{uye['ad']}' bir CLI üyesi değil (arac={uye['arac']}); Claude üyeleri Agent aracıyla çağrılır.")
+    sys.exit(f"'{uye['ad']}' bir CLI üyesi değil (arac={uye['arac']}).")
 
 
 def anahtar_bul(saglayici):
@@ -540,10 +551,15 @@ def ek_notu(gorev, cwd):
             + "\nBunları aç ve oku. Çalışma klasörünü, görev açıkça istemedikçe listeleme, tarama veya içindeki dosyaları okuma.\n")
 
 
+KONUSMA_ALANI = {"agy": "agy_konusma_id", "codex": "codex_oturum_id", "claude": "claude_oturum_id"}  # meta.json'daki sohbet kimliği
+
+
 def main(argv):
     if len(argv) < 2:
         sys.exit(__doc__)
     ad, gorev_yolu = argv[0], argv[1]
+    if os.environ.get("KONSEY_UYE"):
+        sys.exit("Bu oturum zaten bir konsey üyesi; üye başka üye çalıştıramaz. Görevi kendin yap.")
     takim_yolu = arg_val(argv, "--takim-anlik")
     takim_anlik = None
     if takim_yolu:
@@ -578,6 +594,7 @@ def main(argv):
             sys.exit(f"Aktif takımda '{ad}' yok.")
         if not uye.get("acik", True):
             sys.exit(f"'{ad}' panelden kapatılmış; çalıştırılmadı.")
+        uye = {**uye, **{k: v for k, v in (("model", model_arg), ("efor", efor_arg), ("rol", rol_arg)) if v}}
     salt_oku = ("--salt-oku" in argv) or (uye.get("rol") in SALT_OKU_ROLLER)
     gorev = Path(gorev_yolu).read_text(encoding="utf-8")
     if run_id:
@@ -601,8 +618,10 @@ def main(argv):
     meta["salt_oku"] = bool(salt_oku)
     konusma = arg_val(argv, "--konusma") or ""
     if konusma:  # aynı işin önceki turunun sohbeti: yeni sohbet açılmaz, bu sürdürülür
-        dogrula(re.fullmatch(r"[\w\-]{8,80}", konusma) and uye["arac"] in ("agy", "codex"), "geçersiz --konusma")
-        meta["agy_konusma_id" if uye["arac"] == "agy" else "codex_oturum_id"] = konusma
+        dogrula(re.fullmatch(r"[\w\-]{8,80}", konusma) and uye["arac"] in KONUSMA_ALANI, "geçersiz --konusma")
+        meta[KONUSMA_ALANI[uye["arac"]]] = konusma
+    elif uye["arac"] == "claude":
+        meta["claude_oturum_id"] = str(uuid.uuid4())
     onceki_arg = arg_val(argv, "--onceki")
     if onceki_arg:
         dogrula(re.match('^[\\w\\-:.]{1,100}$', onceki_arg), 'geçersiz --onceki')
@@ -626,7 +645,7 @@ def main(argv):
     meta["pid"] = os.getpid()
     yaz()
 
-    gorev = ROL_ONEK.get(uye.get("rol"), "") + gorev + ek_notu(gorev, cwd)  # meta'da özgün görev kalır; üyeye rol/ek notuyla gider
+    gorev = ("" if run_id else UYE_ONEK) + ROL_ONEK.get(uye.get("rol"), "") + gorev + ek_notu(gorev, cwd)  # meta'da özgün görev kalır; üyeye rol/ek notuyla gider
     if uye["arac"] == "openrouter":  # OpenRouter bir CLI değil, API'dir
         return api_calistir(uye, gorev, klasor, meta, yaz)
     if uye["arac"] == "opencode" and not cli_bul("opencode"):  # OpenCode her zaman CLI ile çalışır; API'ye sessizce düşme
@@ -644,11 +663,16 @@ def main(argv):
             ek_izin = json.loads(Path(arg_val(argv, "--izin-ek")).read_text(encoding="utf-8"))
             kalip = {"agy": AGY_KURAL, "codex": CODEX_MCP_KURAL}.get(uye["arac"])
             dogrula(kalip and isinstance(ek_izin, list) and (len(ek_izin) <= 24) and all((isinstance(x, str) and kalip.match(x) and (len(x) <= 4000) for x in ek_izin)), 'geçersiz ek izin')
-        cmd, stdin = komut(uye, gorev, cwd, salt_oku, klasor, ek_izin, konusma, meta.get("ekler"))
+        cmd, stdin = komut(uye, gorev, cwd, salt_oku, klasor, ek_izin, konusma, meta.get("ekler"), meta.get("claude_oturum_id", ""))
 
         pre_snap = agy_on_anlik_goruntu() if uye["arac"] == "agy" else {}
+        ortam = {**os.environ, "NO_COLOR": "1"}  # renk kodları panelde çöp görünür
+        if uye["arac"] == "claude":  # üst Claude oturumunun kimliği üyeye geçmesin (server.py _temiz_env ile aynı kural)
+            ortam = {k: v for k, v in ortam.items() if not k.startswith(("CLAUDE_CODE", "CLAUDECODE"))}
+        if not run_id:  # --run-id yalnız panelden gelir; oradaki tek asistan kartı konsey kurabilir, üye kuramaz
+            ortam["KONSEY_UYE"] = "1"
         p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "NO_COLOR": "1"})  # renk kodları panelde çöp görünür
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=ortam)
         meta["pid"] = p.pid
         yaz()
     except Exception as e:
@@ -728,6 +752,8 @@ def main(argv):
             if isinstance(meta.get("turlar"), list) and meta["turlar"] and isinstance(meta["turlar"][-1], dict):
                 meta["turlar"][-1]["yanit"] = meta["son_yanit"][:24000]
     yaz()
+    if not run_id:
+        print(f"[konsey] uye={ad} model={uye['model']} durum={meta['durum']} konusma={meta.get(KONUSMA_ALANI.get(uye['arac']), '')}", file=sys.stderr, flush=True)
     return kod
 
 

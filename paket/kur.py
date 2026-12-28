@@ -1,6 +1,7 @@
 """Konsey kurulumu (Windows). Çift tıkla: Kur.bat
 
 Ne yapar: konsey skill'ini ve izleme panelini ~/.claude/skills/konsey/ altına kopyalar (var olanın yedeğini alır),
+aynı SKILL.md'yi Codex (~/.codex/skills) ile Antigravity/Gemini/OpenCode (~/.agents/skills) için de yazar,
 ~/.konsey/ veri klasörünü hazırlar, masaüstüne ikonlu "Konsey" kısayolu koyar, istersen müdahale hook'unu ekler.
 Hiçbir API anahtarı, hesap bilgisi ya da dış bağlantı gerektirmez/göndermez.
 
@@ -15,6 +16,7 @@ from pathlib import Path
 PAKET = Path(__file__).resolve().parent / "dosyalar"
 HOME = Path.home()
 SKILL = HOME / ".claude" / "skills" / "konsey"
+DIGER_SKILL = [HOME / ".codex" / "skills" / "konsey", HOME / ".agents" / "skills" / "konsey"]  # diğer CLI'lar yalnız SKILL.md ister; panel ortaktır
 KOK = HOME / ".konsey"
 AYAR = HOME / ".claude" / "settings.json"
 ARGS = set(sys.argv[1:])
@@ -218,6 +220,9 @@ def kaldir():
     print("Konsey kaldırılıyor…")
     if SKILL.exists() and sor(f"{SKILL} silinsin mi?", True):
         shutil.rmtree(SKILL); print("   skill ve panel silindi.")
+    for s in DIGER_SKILL:
+        if (s / "SKILL.md").exists() and sor(f"{s} silinsin mi?", True):
+            shutil.rmtree(s); print(f"   {s} silindi.")
     try:
         d = ayar_oku()
         g = hook_gruplari(d)
@@ -257,6 +262,13 @@ def kur():
     SKILL.mkdir(parents=True, exist_ok=True)
     shutil.copy2(PAKET / "SKILL.md", SKILL / "SKILL.md")
     shutil.copytree(PAKET / "panel", SKILL / "panel", ignore=IGNORE, dirs_exist_ok=True)
+    for d in DIGER_SKILL:  # tek kaynak: kopyalar birbirinden ayrışmasın
+        if (d / "SKILL.md").exists():
+            yedek = KOK / "yedek" / f"konsey-{d.parent.parent.name.strip('.')}-{time.strftime('%Y%m%d-%H%M%S')}"
+            shutil.copytree(d, yedek, ignore=IGNORE)
+        d.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(PAKET / "SKILL.md", d / "SKILL.md")
+        print(f"   {d}")
     KOK.mkdir(exist_ok=True)
     if not (KOK / "takim.json").exists():
         shutil.copy2(PAKET / "panel" / "takim.varsayilan.json", KOK / "takim.json")

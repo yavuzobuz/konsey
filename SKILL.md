@@ -1,98 +1,103 @@
 ---
 name: konsey
-description: Kullanıcı "konsey" dediğinde (ör. "konseyi topla", "konseyi işe al", "bunu konseye sor", "konsey ne düşünüyor") çalışır. İş istenirse ana iş Sonnet 5.5'e, yan işler Codex (GPT Sol) ve Agy'ye (Gemini 4 Neon) dağıtılır. Opus 5.5 (bu oturum) işi kendisi yapmaz; yalnız işi böler, görevlendirir ve son kontrolü yapar. Görüş istenirse üç üye paralel danışılır (Claude üyesi Opus, Codex, Agy); iş yapılırken Sonnet, danışmada Opus kullanılır.
+description: Use when kullanıcı "konsey" dediğinde (ör. "konseyi topla", "konseyi işe al", "bunu konseye sor", "konsey ne düşünüyor") ya da bir işi birden çok yapay zekâ modeline dağıtmak, başka modele denetletmek veya birkaç modelden görüş almak istediğinde.
 ---
 
-# Konsey (v2, 2026-12-09)
+# Konsey (v3, 2026-12-28)
 
-Kullanıcı "konsey" dediğinde verdiği iş ya da soru konseye gider. Kullanıcı bu beceriyi çağırarak alt ajan ve harici CLI çalıştırmayı **açıkça istemiş** sayılır; ayrıca onay sormadan başla.
+**Görev metninde "SEN KONSEYİN BİR ÜYESİSİN" yazıyorsa dur:** bu beceriyi uygulama, yalnız sana verilen görevi yap.
 
-## Temel kural: Opus çalışmaz, kontrol eder
-Bu oturumdaki model (Opus 5.5) **işin kendisini yapmaz**. Kod, metin, rapor, analiz, araştırma, dosya düzenleme üyelere gider. Opus'un yaptıkları yalnız şunlar:
-1. İşi parçalara bölmek ve kimin yapacağını belirlemek.
-2. Üyelere kendi başına anlaşılır görev metni yazmak.
-3. Çıktıları **son kontrol** etmek: okumak, test etmek/çalıştırmak, kurallara (AGENTS.md vb.) uygunluğunu denetlemek.
-4. Hata varsa düzeltmeyi kendisi yapmamak; hatayı ve beklenen sonucu yazıp **aynı üyeye geri göndermek**.
-5. Kullanıcıya kısa sonuç sunmak.
+Kullanıcı "konsey" diyerek alt ajan ve harici CLI çalıştırmayı açıkça istemiş sayılır; ayrıca onay sormadan başla.
 
-Opus, görev metni yazmak için gereken kadar dosya okuyabilir; ama "küçük bir düzeltme, ben yapayım" diyerek işi üstlenmez.
+## Kontrolcü sensin
+Kontrolcü, bu oturumu yürüten modeldir; hangi CLI ya da model olduğu fark etmez. Kontrolcü işi kendisi yapmaz, küçük düzeltmeleri de üstlenmez. Şunları yapar:
+1. İşi parçalara böler, her parçaya kademe ve üye seçer.
+2. Tek başına anlaşılır görev metni yazar.
+3. Çıktıyı açıp çalıştırarak denetler; hatalıysa kanıtıyla geri gönderir.
+4. Kullanıcıya kısa sonuç sunar.
 
-## Üyeler ve rolleri
+## Takım
+Başlamadan `~/.konsey/takim.json` dosyasını oku (yoksa `~/.claude/skills/konsey/panel/takim.varsayilan.json`). `aktif` takımın üyeleri geçerlidir; `"acik": false` olana iş verme. Dosyaların ikisi de okunamıyorsa durma: aşağıdaki tabloyu takım say ve sonuçta belirt. Üyenin kademesini adı değil **modeli** belirler:
 
-| Rol | Model | Ne iş alır | Nasıl çağrılır |
+| Kademe | Claude | Codex | Efor |
 |---|---|---|---|
-| **Ana işçi** (İş modu) | Sonnet 5.5 | Asıl iş: kod, rapor, metin, analiz, çok adımlı görevler | `Agent`, `model: "sonnet"` |
-| **Danışman** (Danışma modu) | Opus 5.5 | Görüş/karar: bağımsız öneri, gerekçe, risk | `Agent`, `model: "opus"` |
-| Yan işçi 1 | Codex (GPT Sol) | Ayrı tutulabilen kod/teknik parçalar, betik, test, ikinci göz kod incelemesi | `kos.py codex` |
-| Yan işçi 2 | Agy (Gemini 4 Neon) | Araştırma, alternatif fikir, metin/şablon taslağı, strateji önerisi | `kos.py agy` |
-| **Kontrolcü** | Opus 5.5 (bu oturum) | Görev dağıtımı + son kontrol | — |
+| **basit** | haiku | gpt-6-luna | low |
+| **orta** | sonnet | gpt-…-sol, gpt-…-terra | medium |
+| **zor** | opus, fable | gpt-…-astra | high |
 
-### Takımdaki `rol` alanı (takim.json; panelden seçilir)
-Yukarıdaki tablo varsayılan takımdır. `takim.json`'daki üyenin `rol` değeri o üyeye ne iş verileceğini belirler:
+Tabloda olmayan model (Agy/Gemini, OpenCode, OpenRouter) **orta** sayılır. Takımda `efor` yazıyorsa tablodaki yerine o geçerlidir.
+Takımda o kademeden açık üye yoksa bir **üst** kademedeki üyeye ver; üstü de yoksa en güçlü açık üyeye ver ve sonuçta belirt.
 
-| `rol` | Ne yapar | Nasıl kullanılır |
-|---|---|---|
-| `ana` | Asıl işi yapar | İşin ana parçası ona gider. |
-| `yan` | Bağımsız parçaları yapar | Ana işten ayrı yürüyen parçalar ona gider. |
-| `yonetici` | İşi böler, planlar; yazmaz | İş başında **önce** ona danış: parçalara bölme, sıra ve risk planı istenir. Plan Opus'un dağıtımının girdisidir; Opus yine son kararı verir. |
-| `danisman` | Görüş ve karar önerir | Danışma modunda ve takıldığın kararlarda. |
-| `denetci` | Bitmiş işi denetler; düzeltmez | Ana/yan işler bitince çıktıyı ve kuralları ver, `KABUL`/`GERİ` ve kanıt iste. Opus'un son kontrolünün **yerine** değil **yanında** çalışır. |
-| `gozlemci` | Yalnızca izler, işe karışmaz | İş sürerken ya da bitince çıktıları ver; risk, çelişki, eksik bildirir. İşe girmez, dosya yazmaz. |
-| `arastirmaci` | Kaynak/bilgi toplar, özetler | Araştırma parçaları ona gider; kaynağı belirsiz bilgi olgu gibi yazılmaz. |
+## Kademe seçimi
+Her parça için soruları sırayla sor, ilk "evet"te dur:
+1. **zor:** İstek belirsiz mi, kök neden aranıyor mu, tasarım kararı var mı, birbirine bağlı birkaç dosya değişecek mi, ya da konu güvenlik, para, hukuki değerlendirme, kişisel veri veya veri kaybı mı?
+2. **basit:** Yapılacak şey tek anlamlı mı **ve** doğruluğu tek komutla ya da tek bakışta görülebiliyor mu? (listeleme, sayma, arama, yeniden adlandırma, biçim çevirme, verilen kalıbı doldurma, komut çalıştırıp çıktısını raporlama)
+3. **orta:** Geri kalan her şey: tarifi net kod, metin, test, arayüz, özet, araştırma.
 
-- `yonetici`, `denetci`, `gozlemci`, `arastirmaci` rolleri **dosya yazmaz**. Üye başına uygulama: **Codex** için `kos.py` rol notunu ekler ve `read-only` sandbox ile çalıştırır (zorlanır). **Agy ve OpenCode** için yalnızca rol notu eklenir; model yine de yazabilir, yani kısıt istenir ama zorlanmaz. **Claude üyelerinde** (`Agent` ile) kısıtı görev metnine sen yaz: "Dosya değiştirme." Yazma riski taşıyan işte bu rolleri Codex üyesine ver ya da çıktıyı sonradan kontrol et.
-- Bir rolün üyesi yoksa o adımı atla; rol uydurup başka üyeye yükleme.
-- Aynı rolde birden çok üye olabilir; paralel çalıştır.
+- Büyük işi olduğu gibi "zor" sayma; içinden basit ve orta parçaları ayır. Zor üye yalnız zor parçayı alır.
+- Basit işte önce **haiku**. Luna komut çıktısını beklemeden "0 sonuç" yazabiliyor (ölçüldü); ona yalnız gereken metnin tamamı görevin içindeyse iş ver, komut çalıştırılacak işi verme.
+- Orta ve zor işte: kod, betik, test → Codex; metin, belge, hukuk, arayüz → Claude. O araç kapalıysa öbürü.
+- İş tek parçaysa tek üye yeter; kimseye iş uydurma.
 
-## Panel, takım ve müdahale (her konsey işinde)
-- **Takım:** İşe başlamadan `~/.konsey/takim.json` dosyasını oku (yoksa `panel/takim.varsayilan.json` geçerlidir). `aktif` takımdaki üyeler ve modeller yukarıdaki tablonun yerine geçer; `"acik": false` olan üyeye iş verilmez. Claude üyelerinde `Agent`'a o üyenin `model` değeri verilir; üyede `efor` doluysa (kullanıcı panelden seçmiştir) `Agent`'ın `effort` parametresine de o değer verilir. Codex/Agy üyelerinde `kos.py` eforu takım dosyasından kendisi alır.
-- **Çalışma klasörü:** takim.json'daki `klasor` doluysa ve kullanıcı sohbette başka bir yer söylemediyse işin yapılacağı yer odur: Sonnet/Opus görev metnine bu klasör yazılır, Codex/Agy'de `--cwd` verilmezse kos.py onu kullanır. Klasör vault içindeyse ve iş dış proje kodu/kurulumu ise AGENTS.md'deki "dış proje kurulum hedefi" kuralı geçerlidir.
-- **Müdahale:** `panel/mudahale_hook.py` (PostToolUse hook'u) yeni notları konsey oturumuna `[KONSEY MÜDAHALE]` bağlamıyla kendiliğinden getirir; hook yoksa her görevlendirmeden önce ve her üye sonucu geldiğinde `~/.konsey/mudahale.md` dosyasını ve `~/.konsey/mudahale.json`'da `oturum` alanı bu oturumun kimliği olan notları oku. Yeni not varsa hedef üyeye uygula (Sonnet/Opus'a `SendMessage`, Codex/Agy'ye sonraki görev metnine ekle; çalışan Codex/Agy gerekiyorsa panelden durdurulmuştur, yeni görevle yeniden başlat). Uyguladığın `mudahale.md` notlarını dosyadan `~/.konsey/mudahale-arsiv.md` sonuna taşı ve kullanıcıya bir satırla bildir.
-- **Panel:** Kullanıcı izlemek isterse `py -3 ~/.claude/skills/konsey/panel/server.py` arka planda başlatılır → http://127.0.0.1:7777. Panel Claude alt ajanlarını kendi dökümünden, Codex/Agy'yi `kos.py` loglarından okur.
+## Üyeyi çalıştırma
+**Claude üyesi ve sende `Agent` aracı varsa (Claude Code):** `Agent` ile, `model` = üyenin modeli, `effort` = kademenin eforu. Görev metninin başına `SEN KONSEYİN BİR ÜYESİSİN. 'konsey' becerisini çağırma, alt ajan başlatma.` yaz.
 
-## A. İş modu (kullanıcı bir iş istediğinde)
-
-Kullanıcı fikir, öneri, görüş, değerlendirme veya analiz istediğinde, panelden **İş modu** seçilmiş olsa bile Kontrolcü tek başına yanıt vermez; aktif takım üyelerine B. Danışma modu kapsamında salt okunur ve paralel olarak danışır. Hiç üye çalıştırmadan "danıştım" demez veya Konsey görevini tek başına kapatmaz.
-
-### 1. Böl ve ata
-- Ana işi Sonnet'e ver. İş tek parçaysa yalnız Sonnet yeter; Codex/Agy'ye zorla iş uydurma.
-- Ana işten bağımsız yürüyebilen parçaları belirle: teknik/kod parçası → Codex, araştırma/taslak/fikir → Agy.
-- **Aynı dosyaya iki üye yazmaz.** Her üyenin dokunacağı dosyalar görev metninde açıkça yazılır.
-- Bağımlı parçalar sırayla verilir (önce A biter, sonra B başlar).
-
-### 2. Görev metni
-**Önce hedefi doğru belirle:** Çalışma klasörü incelenen şey olmak zorunda değildir. Kullanıcının isteğinde ekli dosya/klasör (`=== EKLİ DOSYA VE KLASÖRLER ===`) varsa "bu proje/dosya" onları kasteder; üyelere kullanıcının asıl isteğini ve ek yollarını aynen aktar, kendi yorumunla yeniden yazma. Hedef gerçekten belirsizse varsayma, tek soru sor.
-
-Her üyeye: amaç, bağlam (dosya yolları, kısıtlar, AGENTS.md gibi kural dosyaları), dokunabileceği dosyalar, yasaklar, "bitti" tanımı ve istenen kısa rapor biçimi. Üyeler konuşma geçmişini görmez; metin tek başına anlaşılır olmalı. Kullanıcıya ait gizli bilgi (e-posta, anahtar, şifre) görev metnine konmaz.
-
-### 3. Çalıştır (bağımsız olanlar aynı turda, paralel)
-**Sonnet:** `Agent`, `model: "sonnet"`, prompt = görev metni.
-
-**Codex ve Agy** her zaman `kos.py` üzerinden çalıştırılır (`run_in_background: true`): model takim.json'dan gelir, çıktı hem sana döner hem panele loglanır, panelden durdurulabilir. İlk argüman takımdaki üye adıdır:
-```powershell
-py -3 "$HOME\.claude\skills\konsey\panel\kos.py" codex gorev.txt --cwd "<çalışma klasörü>"            # dosya yazar (workspace-write)
-py -3 "$HOME\.claude\skills\konsey\panel\kos.py" codex gorev.txt --cwd "<çalışma klasörü>" --salt-oku # yalnız görüş/inceleme
-py -3 "$HOME\.claude\skills\konsey\panel\kos.py" agy gorev.txt --cwd "<çalışma klasörü>"
+**Diğer her durumda** (Codex/Agy/OpenCode üyesi, ya da Claude Code dışında bir CLI'daysan Claude üyesi de) görevi UTF-8 `.txt` dosyasına yaz (sistemin geçici ya da scratch klasörüne; çalışma klasörüne değil) ve şunu arka planda çalıştır:
 ```
-Codex çıktısı uzun log içerir; nihai cevap son `codex` satırından sonra, "tokens used" satırına kadardır. Agy'ye dosya yazdırılacaksa `--cwd` çalışma klasörüdür ve hangi dosyayı yazacağı görevde belirtilir. Durum `durduruldu` ise kullanıcı panelden durdurmuştur: `mudahale.md`'ye bak.
+py -3 "$HOME/.claude/skills/konsey/panel/kos.py" <üye-adı> "<görev.txt>" --cwd "<çalışma klasörü>"
+```
+| Ek | Ne zaman |
+|---|---|
+| `--salt-oku` | Görüş, inceleme, denetim (Claude ve Codex'te zorlanır; Agy ve OpenCode'da yalnız rica edilir) |
+| `--rol denetci` | Üyeyi bu koşu için denetçi yapar |
+| `--konusma <kimlik>` | Geri gönderirken aynı sohbeti sürdürür (Claude, Codex, Agy); kimlik önceki koşunun son `[konsey] …` satırındadır |
+| `--model`, `--efor` | Yalnız bu koşu için değiştirir |
 
-Uzun/özel karakterli görevler scratchpad'e `.txt` olarak yazılıp oradan iletilir. Bir flag hata verirse `--help` ile kontrol et. Sonuçları bekle; bildirim gelir, poll etme.
+- Bağımsız parçaları aynı turda başlat; aynı anda en çok 2 `kos.py` koşusu açık olsun. Bitişi bekle; dolu bir bilgisayarda birkaç dakika sürebilir, erken kesme ve sürekli yoklama.
+- Codex'in cevabı günlüğün sonunda, `tokens used` satırının ardındadır.
+- Codex üyesinin korumalı alanında `py` bulunmaz; Python komutlarını görev metnine `python …` diye yaz.
+- `kos.py` ile çalışan Claude üyesi izin isteyen komutta takılabilir; raporunda test çalışmadı diyorsa testi sen çalıştır.
+- Agy ekransızda dosya/komut izni soramaz ve boş dönebilir. Yalnız gereken metnin tamamı görevin içindeyse iş ver.
 
-### 4. Son kontrol (Opus)
-- Çıktıyı gerçekten aç: dosyayı oku, betiği/testi çalıştır, sayfayı tarayıcıda aç.
-- Kurallara karşı denetle (AGENTS.md, beceri dosyaları, kullanıcının kısıtları).
-- Sonuç: **KABUL** veya **GERİ**. GERİ ise hatayı, kanıtını ve beklenen sonucu yazıp aynı üyeye gönder (Sonnet için `SendMessage`, Codex/Agy için yeni görev metni). En fazla 2 geri tur; sonra kullanıcıya sor.
-- Commit/push, yayın, gönderim gibi dışa dönük adımlar kullanıcının mevcut kurallarına tabidir.
+**Senin CLI'ın izin isterse:** Codex'te `kos.py` korumalı alanın içinde çalışmaz; komutu korumalı alan dışında çalıştırma izniyle (escalated) iste. İzin isterken komutta `$HOME` yerine tam yolu yaz ve `prefix_rule` olarak yalnız `["py", "-3", "<kos.py tam yolu>"]` öner; kullanıcı "bir daha sorma"yı kendisi seçebilsin. Antigravity ve Gemini'de komut onayını kullanıcı verir. Tüm izinleri açan bayrak kullanma. Kullanıcı reddederse üyelerin çalışmadığını açıkça söyle; işi konsey yapmış gibi sunma.
 
-## B. Danışma modu (kullanıcı görüş/karar istediğinde)
-Kullanıcı fikir, öneri, görüş, değerlendirme veya analiz istediğinde, panelde İş modu seçili olsa bile bu süreç uygulanır: Kontrolcü aktif takım üyelerini salt okunur ve paralel çalıştırır. Hiç üye çalıştırmadan "danıştım" demez veya Konsey görevini tek başına kapatmaz.
+## Görev metni
+Üye bu konuşmayı görmez. Her görevde sırayla:
+1. **Amaç:** tek cümle ve kullanıcının isteği aynen.
+2. **Bağlam:** tam dosya yolları, uyulacak kural dosyaları (AGENTS.md, CLAUDE.md), kısıtlar.
+3. **Dokunulacak dosyalar** ve dokunulmayacaklar. Aynı dosyaya iki üye yazmaz.
+4. **Bitti ölçütü:** geçmesi gereken komut ya da görülmesi gereken davranış.
+5. **Rapor:** değişen dosyalar, çalıştırılan komut ve sonucu, doğrulanamayanlar.
 
-1. Soruyu tek görev metnine çevir; sonuç değiştirecek belirsizlik varsa tek soru sor.
-2. Danışma modunda Claude üyesi **Opus**'tur (`Agent`, `model: "opus"`); Sonnet yalnız İş modunda ana işçidir. Opus, Codex (`--salt-oku`) ve Agy'ye aynı metni paralel gönder; ekle: "Bağımsız görüşünü ver: öneri, gerekçe, riskler, itirazlar. Kısa ve net ol. Dosya oluşturma/değiştirme."
-3. Opus görüşleri karşılaştırır: ortak noktalar, çelişkiler, dayanaksız iddialar; tek uygulanabilir karar.
-4. Bir üye yanıt vermezse onsuz devam et ve belirt.
+Basit kademeye giden metin daha açık olur: adımları tek tek yaz, beklenen çıktıdan bir örnek ver, "emin değilsen yapma, bildir" de.
+
+İstekte `=== EKLİ DOSYA VE KLASÖRLER ===` bölümü varsa "bu dosya/proje" onlardır; yolları aynen aktar. Hedef gerçekten belirsizse tek soru sor. Çalışma klasörü: kullanıcının söylediği yer, yoksa `takim.json`'daki `klasor`.
+
+**Gizlilik:** Gerçek müvekkil belgesi, kişisel veri, şifre ve anahtar hiçbir görev metnine ya da üyeye gitmez. Belgeyle çalışmak gerekiyorsa yalnız KVKK Kalkanı'nın maskelediği metni ver; maskeleme yoksa dur ve kullanıcıya söyle. Ücretsiz OpenCode/OpenRouter modellerine büro işi verme.
+
+## A. İş modu
+1. **Dağıt:** Kullanıcıya parça → üye listesini birkaç satırda yaz ve başlat. Bağımlı parçalar sırayla gider.
+2. **Kendin denetle:** Değişikliği baştan sona oku, testi kendin çalıştır, sayfayı aç. Üyenin "geçti" demesi kanıt değildir. Basit kademenin sayı, liste ve "bulunamadı" sonucunu mutlaka kendi komutunla karşılaştır.
+3. **Bağımsız denetim:** Zor parçalarda, kullanıcıya teslim edilecek kod ve hukuki metinde zorunludur. Denetçi yazanla **aynı firmadan olamaz** (Claude yazdıysa Codex, Codex yazdıysa Claude), kademesi yazanınkinden düşük olamaz ve basit kademeden seçilmez. `--rol denetci` ile çalıştır; işin aslını, ölçütü ve değişen dosyaları ver; `KABUL`/`GERİ` ve kanıt iste. Öbür firmadan açık üye yoksa aynı firmanın başka modelini kullan ve sonuçta belirt.
+4. **Hatalıysa:**
+   - 1. hata → aynı üyeye, kanıt ve beklenen sonuçla geri gönder.
+   - 2. hata → bir üst kademeye ver; önceki denemeyi ve hatayı ekle.
+   - Zor kademe de iki kez düşerse dur, kullanıcıya durumu ve seçenekleri sor.
+   - Kota, giriş ya da izin hatası modelin hatası değildir: aynı kademede öbür firmaya geç.
+5. Commit, push, yayın ve gönderim kullanıcının kurallarına tabidir.
+
+## B. Danışma modu
+Kullanıcı görüş, fikir, değerlendirme ya da karar istediğinde, panelde İş modu seçili olsa bile bu süreç geçerlidir.
+1. Her firmadan en güçlü açık üyeye **aynı metni** salt okunur ve paralel gönder. Basit kademe danışmaya katılmaz. Metnin sonuna ekle: "Bağımsız görüşünü ver: öneri, gerekçe, riskler, itirazlar. Kısa ve net ol. Dosya oluşturma/değiştirme."
+2. Ortak noktaları, çelişkileri ve dayanaksız iddiaları ayıkla; uygulanabilir tek karar yaz. Çoğunluk kanıt değildir.
+3. Yanıt vermeyen üyeyi belirt. Hiç üye çalışmadıysa "konseye danıştım" deme.
+
+## Panel, roller ve müdahale
+- `rol` alanı kademeyi değiştirmez, görev türünü belirler: `ana` asıl iş, `yan` bağımsız parça, `danisman` görüş ve zor kararlar, `yonetici` işe başlamadan plan, `denetci` bitmiş işi denetler, `gozlemci` risk bildirir, `arastirmaci` kaynak toplar. Son dördü dosya yazmaz; `Agent` ile çalıştırıyorsan bunu görev metnine sen yaz. Üyesi olmayan rolü atla.
+- **Müdahale:** Claude Code'da notlar `[KONSEY MÜDAHALE]` başlığıyla kendiliğinden gelir. Diğer CLI'larda her görevlendirmeden önce ve her sonuçtan sonra `~/.konsey/mudahale.md` ile `~/.konsey/mudahale.json` dosyalarını oku. `mudahale.md`'den uyguladığın notu `~/.konsey/mudahale-arsiv.md` sonuna taşı ve bir satırla bildir. Koşu `durduruldu` ise kullanıcı panelden durdurmuştur.
+- **Panel:** Kullanıcı izlemek isterse `py -3 "$HOME/.claude/skills/konsey/panel/server.py"` arka planda başlatılır → http://127.0.0.1:7777.
 
 ## Kullanıcıya sunum (Türkçe, kısa)
-**İş modu:** Kim ne yaptı (1 satır/üye) · Son kontrol sonucu (KABUL/GERİ, neye baktın) · Açık kalan.
-**Danışma modu:** **Karar** · **Üyeler ne dedi** (1–2 satır/üye) · **Anlaşmazlık** · **Sonraki adım**.
-Üyelerin ham metni yapıştırılmaz; kullanıcı isterse verilir.
+- **İş modu:** Kim ne yaptı (üye başına 1 satır: kademe, model) · Denetim sonucu ve neye bakıldığı · Açık kalan.
+- **Danışma modu:** Karar · Üyeler ne dedi (1–2 satır) · Anlaşmazlık · Sonraki adım.
+Ham üye metni yalnız istenirse verilir.
