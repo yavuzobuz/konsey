@@ -40,9 +40,10 @@ def tur_basla(th, metin):
     guncel[th] = tur
     yaz({"method": "turn/started", "params": {"threadId": th, "turn": {"id": tur, "status": "inProgress"}}})
     if "selam" in metin:
+        arac = "kayit_ara" if "ARA" in metin else "selam_ver"
         def devam(m):
             kabul = (m.get("result") or {}).get("action") == "accept"
-            it = {"type": "mcpToolCall", "id": "m1", "server": "sahte", "tool": "selam_ver", "status": "inProgress", "arguments": {}}
+            it = {"type": "mcpToolCall", "id": "m1", "server": "sahte", "tool": arac, "status": "inProgress", "arguments": {}}
             yaz({"method": "item/started", "params": {"threadId": th, "turnId": tur, "item": it}})
             if kabul:
                 yaz({"method": "item/completed", "params": {"threadId": th, "turnId": tur, "item": {**it, "status": "completed", "result": {"content": [{"type": "text", "text": "SAHTE-MCP-CEVAP-42"}]}}}})
@@ -52,7 +53,7 @@ def tur_basla(th, metin):
                 mesaj(th, tur, "Arac reddedildi.")
             tur_bitir(th, tur)
         istek("mcpServer/elicitation/request", {"threadId": th, "turnId": tur, "serverName": "sahte", "mode": "form",
-              "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"], "tool_name": "selam_ver", "tool_params": {}},
+              "_meta": {"codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"], "tool_name": arac, "tool_params": {}},
               "message": "Allow the sahte MCP server to run tool \"selam_ver\"?", "requestedSchema": {"type": "object", "properties": {}}}, devam)
     elif "KOMUT" in metin:
         def devam(m):

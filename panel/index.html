@@ -4294,12 +4294,12 @@ async function onayYanitla(kimlik, oturum, istek, karar) {
   onayIsleniyor.add(kimlik);
   onayDugmeleriGuncelle();
   try {
-    if (karar === "kabul" && onayHassas(istek) && !await onayModal(
-      `${istek.arac} aracı e-posta veya kişisel veri okuyabilir ya da yazabilir. Bu çağrıya izin verilsin mi?\n\n${istek.tam_girdi || istek.girdi || ""}`,
+    if (karar !== "ret" && onayHassas(istek) && !await onayModal(
+      `${istek.arac} aracı e-posta veya kişisel veri okuyabilir ya da yazabilir. ${karar === "sohbet" ? "Bu sohbet boyunca bu MCP'nin okuma ve arama araçlarına sormadan izin verilsin mi?" : "Bu çağrıya izin verilsin mi?"}\n\n${istek.tam_girdi || istek.girdi || ""}`,
       {baslik: "// ONAY · KİŞİSEL VERİ ARACI", onayYazi: "İZİN VER"}
     )) return;
     await post("/api/onay", {id: oturum.id, anahtar: istek.anahtar, karar});
-    durum(karar === "kabul" ? "İzin verildi." : "İstek reddedildi.");
+    durum(karar === "ret" ? "İstek reddedildi." : karar === "sohbet" ? "Bu sohbette bu MCP'nin okuma ve arama araçları artık sorulmayacak." : "İzin verildi.");
   } catch (err) {
     durum("HATA: " + err.message, true);
   } finally {
@@ -4325,6 +4325,7 @@ function onayIstekleriCiz(kutu, istekler) {
     ${onayHassas(istek) ? '<br><span style="color:var(--y)">Bu araç kişisel verilere erişebilir.</span>' : ""}
     <div class="satir" style="margin:6px 0 0">
       <button type="button" data-onay-karar="kabul" data-onay-kimlik="${esc(kimlik)}">Bu isteğe izin ver</button>
+      ${istek.sohbetlik ? `<button type="button" data-onay-karar="sohbet" data-onay-kimlik="${esc(kimlik)}" title="Yalnız okuma ve arama araçları için geçerlidir. Gönderme, silme ve değiştirme yine sorulur. Sohbeti durdurursan izin kalkar.">Bu sohbette bu MCP'ye izin ver</button>` : ""}
       <button type="button" class="kirmizi" data-onay-karar="ret" data-onay-kimlik="${esc(kimlik)}">Reddet</button>
     </div>
   </div>`).join("");

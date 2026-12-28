@@ -1,11 +1,12 @@
 """Konsey: Codex canlı oturumu. Tek bir `codex app-server` alt süreci (stdio, satır satır JSON-RPC); her kart bir thread.
 Onay istekleri (MCP aracı, komut, dosya, izin) panelde kullanıcıya gösterilir; yanıt YALNIZ accept/decline (kalıcı onay: acceptForSession, always, persist HİÇ gönderilmez).
+"Bu sohbette bu MCP'ye izin ver" yalnız panelin belleğindedir (_mcp_izin): aynı sohbette aynı MCP'nin okuma araçlarını panel kendisi kabul eder.
 Bilinmeyen istek türleri otomatik reddedilir, asla kabul edilmez. Kart dosya sözleşmesi kos.py ile aynı: ~/.konsey/runs/<id>/{meta.json,out.log}.
 Test için: KONSEY_CODEX_APPSERVER_CMD (JSON dizi) app-server komutunu, KONSEY_CODEX_THREAD_CONFIG (JSON nesne) thread/start `config` alanını değiştirir.
 shortcut: thread/resume yok; app-server ya da panel yeniden başlarsa canlı kart yarıda kalır (hata), devam yeni thread + bağlam özetiyle olur.
 """
 import secrets, atexit, json, os, subprocess, threading, time
-from kos import KOK, RUNS, cli_bul, oku_atomik, yaz_atomik
+from kos import KOK, RUNS, cli_bul, mcp_okuma_mi, oku_atomik, yaz_atomik
 
 AKTIF = ("calisiyor", "bekliyor")
 
@@ -22,6 +23,7 @@ _istek_no = 0
 _yanit_bekleyen = {}  # istek no -> [Event, sonuc, hata]
 _kosular = {}  # run_id -> kosu durumu (aşağıda baslat_tur)
 _thread_kosu = {}  # thread_id -> run_id
+_mcp_izin = {}  # run_id -> izin verilen MCP sunucuları; panel kapanınca ya da sohbet durdurulunca düşer
 
 
 def kisalt(s, n=400):
@@ -198,7 +200,7 @@ def _kisa_ozet(yontem, p, K):
         if mt.get("codex_approval_kind") != "mcp_tool_call":  # form/URL türü elicitation: kullanıcıdan veri ister, desteklenmez
             return None
         arac = f"{p.get('serverName', '?')}/{mt.get('tool_name', '?')}"
-        return {"tur": "mcp", "baslik": f"MCP aracı: {arac}", "arac": arac, "girdi": kisalt(mt.get("tool_params"))}
+        return {"tur": "mcp", "baslik": f"MCP aracı: {arac}", "arac": arac, "girdi": kisalt(mt.get("tool_params")), "sohbetlik": mcp_okuma_mi(str(mt.get("tool_name", "")))}
     if yontem == "item/commandExecution/requestApproval":
         return {"tur": "komut", "baslik": p.get("reason") or "Komut çalıştırma izni", "komut": kisalt(p.get("command") or "", 600), "girdi": kisalt(p.get("cwd") or "", 200)}
     if yontem == "item/fileChange/requestApproval":
@@ -244,6 +246,10 @@ def _sunucu_istegi(m):
                 _gonder({"id": rid, "error": {"code": -32601, "message": "Konsey bu isteği desteklemiyor (otomatik reddedildi)"}})
             if K:
                 _gunluk(K, f"desteklenmeyen istek reddedildi: {yontem}")
+            return
+        if o.get("sohbetlik") and o["arac"].split("/")[0] in _mcp_izin.get(K["id"], ()):
+            _yanit(rid, _karar_sonucu(yontem, "kabul", p))
+            _gunluk(K, f"onay verildi (sohbet izni): {o['arac']}")
             return
         anahtar = secrets.token_hex(10)
         K["bekleyen"][anahtar] = {"rid": rid, "yontem": yontem, "p": p}
@@ -404,10 +410,20 @@ def baslat_tur(run_id, gorev, model, cwd, efor="", salt_oku=False, thread_id=Non
 
 def onay_ver(run_id, anahtar, karar):
     """Kullanıcının kararı. Anahtar yalnız sunucunun sakladığı bekleyen listesinden doğrulanır; istemciden komut/kural alınmaz."""
-    assert karar in ("kabul", "ret"), "geçersiz karar"
+    assert karar in ("kabul", "ret", "sohbet"), "geçersiz karar"
     with _kilit:
         K = _kosular.get(run_id)
         assert K, "Bu koşu için canlı oturum yok (panel/app-server yeniden başlamış olabilir)"
+        if karar == "sohbet":
+            liste = K["meta"].get("onay_bekleyen", [])
+            o = next((x for x in liste if x["anahtar"] == str(anahtar)), None)
+            assert o and o.get("sohbetlik"), "Bu araç için sohbet izni verilemez; her seferinde sorulur"
+            sunucu = o["arac"].split("/")[0]
+            ayni = [x["anahtar"] for x in liste if x.get("sohbetlik") and x["arac"].split("/")[0] == sunucu]
+            for a in [str(anahtar)] + [a for a in ayni if a != str(anahtar)]:  # aynı anda bekleyenler de kabul edilir
+                onay_ver(run_id, a, "kabul")
+            _mcp_izin.setdefault(run_id, set()).add(sunucu)
+            return _gunluk(K, f"sohbet izni verildi: {sunucu} (yalnız okuma araçları)")
         b = K["bekleyen"].pop(str(anahtar), None)
         assert b, "Bekleyen onay bulunamadı (zaten yanıtlanmış olabilir)"
         try:
@@ -425,6 +441,7 @@ def onay_ver(run_id, anahtar, karar):
 def durdur(run_id):
     """Canlı koşuyu durdurur (bekleyen onaylar iptal, turn/interrupt). Canlı oturum yoksa False (çağıran eski yola düşer)."""
     with _kilit:
+        _mcp_izin.pop(run_id, None)
         K = _kosular.get(run_id)
         if not K or not K["tur_acik"]:
             return False

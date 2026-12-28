@@ -1,6 +1,7 @@
 """Konsey: Claude canlı oturumu. Kart başına BİR uzun ömürlü `claude -p --input-format stream-json --output-format stream-json
 --permission-prompt-tool stdio` süreci (süreç = oturum). İzin istekleri (control_request/can_use_tool) panelde kullanıcıya gösterilir;
 yanıt YALNIZ allow (updatedInput = orijinal girdi, değiştirilmez) ya da deny: permission_suggestions/updatedPermissions HİÇ gönderilmez (kalıcı kural yok).
+"Bu sohbette bu MCP'ye izin ver" yalnız panelin belleğindedir (_mcp_izin): aynı sohbette aynı MCP'nin okuma araçlarını panel kendisi kabul eder.
 Bilinmeyen control_request alt türleri otomatik error ile reddedilir, asla kabul edilmez. Durum ~/.konsey/baslatilan.json girdisine (canli, durum, onay_bekleyen, pid) yazılır;
 olay günlüğü ~/.konsey/baslatilan-<sid>.log. Oturum diske kaydedilir (~/.claude/projects/*/<sid>.jsonl): kartlar oradan okunur, süreç ölürse `--resume <sid>` ile sürer.
 Test için: KONSEY_CLAUDE_CMD (JSON dizi) claude komutunu, KONSEY_CLAUDE_EKARG (JSON dizi, üretimde tanımsız) ek bayrakları değiştirir.
@@ -8,7 +9,7 @@ shortcut: 'stdio' izin yolu Claude Code'un BELGESİZ SDK iç protokolüdür (2.1
 shortcut: durdur süreci sonlandırır (interrupt control_request kullanılmaz); oturum diskte kalır, sonraki mesaj --resume ile yeni canlı süreç açar.
 """
 import atexit, json, os, secrets, subprocess, threading, time
-from kos import KOK, cli_bul, oku_atomik, yaz_atomik
+from kos import KOK, cli_bul, mcp_okuma_mi, oku_atomik, yaz_atomik
 
 AKTIF = ("calisiyor", "bekliyor")
 BOSTA_SN = 1800  # tur bittikten sonra bu kadar süre mesaj gelmezse süreç kapatılır (durum 'bitti' kalır)
@@ -26,6 +27,7 @@ _kilit = threading.RLock()  # _kosular + K alanları; ASLA bu kilit altında sü
 _yaz_kilit = threading.Lock()  # stdin'e yazım
 _kosular = {}  # sid -> K
 _bekci = []
+_mcp_izin = {}  # sid -> izin verilen MCP sunucuları; panel kapanınca ya da sohbet durdurulunca düşer
 
 
 def kisalt(s, n=400):
@@ -171,7 +173,7 @@ def _kisa_ozet(req):
     ad, g = str(req.get("tool_name")), req["input"]
     if ad.startswith("mcp__") and ad.count("__") >= 2:
         _, sunucu, arac = ad.split("__", 2)
-        return {"tur": "mcp", "baslik": f"MCP aracı: {sunucu}/{arac}", "arac": f"{sunucu}/{arac}", "girdi": kisalt(g, 600)}
+        return {"tur": "mcp", "baslik": f"MCP aracı: {sunucu}/{arac}", "arac": f"{sunucu}/{arac}", "girdi": kisalt(g, 600), "sohbetlik": mcp_okuma_mi(arac)}
     if ad in ("Bash", "PowerShell"):
         return {"tur": "komut", "baslik": str(g.get("description") or f"{ad} komutu çalıştırma izni")[:200], "arac": ad, "komut": kisalt(str(g.get("command", "")), 600)}
     if ad in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
@@ -227,6 +229,13 @@ def _istek(K, m):
     with _kilit:
         anahtar = secrets.token_hex(10)  # istemciye kısa anahtar; request_id yalnız sunucuda
         o = _ozet(req)
+        if o.get("sohbetlik") and o["arac"].split("/")[0] in _mcp_izin.get(K["sid"], ()):
+            try:
+                _gonder(K, {"type": "control_response", "response": {"subtype": "success", "request_id": rid, "response": {"behavior": "allow", "updatedInput": req["input"]}}})
+                _gunluk(K["sid"], f"onay verildi (sohbet izni): {o['arac']}")
+            except CanliHata:
+                pass  # süreç kapanmış; durumu okuyucu yazar
+            return
         K["bekleyen"][anahtar] = {"rid": rid, "input": req["input"], "tool": req["tool_name"]}
         K["liste"].append({**o, "anahtar": anahtar, "ts": time.time()})
         if not K["tur_acik"]:  # kullanıcı mesajı olmadan süren tur (arka plan görevi/alt ajan sonrası): tur açık sayılmazsa onaydan sonra durum 'bekliyor'da takılır
@@ -462,10 +471,19 @@ def mesaj(sid, metin, ekler_yol=None):
 
 def onay_ver(sid, anahtar, karar):
     """Kullanıcının kararı. Anahtar yalnız sunucunun sakladığı bekleyen listesinden doğrulanır; istemciden komut/kural alınmaz."""
-    assert karar in ("kabul", "ret"), "geçersiz karar"
+    assert karar in ("kabul", "ret", "sohbet"), "geçersiz karar"
     with _kilit:
         K = _kosular.get(sid)
         assert K, "Bu oturum için canlı süreç yok (panel yeniden başlamış ya da süreç kapanmış olabilir)"
+        if karar == "sohbet":
+            o = next((x for x in K["liste"] if x["anahtar"] == str(anahtar)), None)
+            assert o and o.get("sohbetlik"), "Bu araç için sohbet izni verilemez; her seferinde sorulur"
+            sunucu = o["arac"].split("/")[0]
+            ayni = [x["anahtar"] for x in K["liste"] if x.get("sohbetlik") and x["arac"].split("/")[0] == sunucu]
+            for a in [str(anahtar)] + [a for a in ayni if a != str(anahtar)]:  # aynı anda bekleyenler de kabul edilir
+                onay_ver(sid, a, "kabul")
+            _mcp_izin.setdefault(sid, set()).add(sunucu)
+            return _gunluk(sid, f"sohbet izni verildi: {sunucu} (yalnız okuma araçları)")
         b = K["bekleyen"].pop(str(anahtar), None)
         assert b, "Bekleyen onay bulunamadı (zaten yanıtlanmış olabilir)"
         if karar == "kabul":
@@ -487,6 +505,7 @@ def onay_ver(sid, anahtar, karar):
 def durdur(sid):
     """Canlı süreci sonlandırır. Süreç yoksa False. Tur sürüyorsa durum 'durduruldu'; boştaysa süreç sessizce kapanır."""
     with _kilit:
+        _mcp_izin.pop(sid, None)
         K = _kosular.get(sid)
         if not K:
             return False

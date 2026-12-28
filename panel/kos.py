@@ -13,6 +13,18 @@ ANSI = re.compile(rb"\x1b\[[0-9;?]*[A-Za-z]")  # CLI renk/imleç kodları paneld
 KOK = Path.home() / ".konsey"
 RUNS = KOK / "runs"
 
+MCP_OKUMA = set("ara oku bul listele getir goster search get list read find show view lookup".split())
+MCP_YAZMA = set("""gonder sil yaz ekle duzenle tasi guncelle olustur yukle calistir kaydet kapat ac tikla doldur paylas yanitla isaretle degistir
+send delete remove create update write edit post put patch add insert set move copy upload download export import run exec execute eval call invoke click type press submit
+pay buy purchase transfer publish share invite reply forward mark archive trash clear reset start stop cancel close open approve deny install deploy merge push commit replace
+rename save drop purge""".split())
+
+
+def mcp_okuma_mi(arac):
+    """Araç yalnız okuyor/arıyor mu? shortcut: yalnız ada bakar, emin değilse False (panel her seferinde sorar); MCP araç bildirimleri (readOnlyHint) gelirse ona geçilir."""
+    sozler = {x.lower() for x in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", arac)}
+    return bool(sozler & MCP_OKUMA) and not sozler & MCP_YAZMA
+
 
 def son_yanit_ayikla(arac, ham, durum="bitti"):
     """CLI çıktısından saklanabilir son yanıtı ayıklar."""

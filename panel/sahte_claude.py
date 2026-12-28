@@ -57,7 +57,9 @@ def tur(metin):
                 result("Arac dondu: SAHTE-MCP-CEVAP-42")
             else:
                 result("Reddedildi: " + yan.get("message", ""), [{"tool_name": "mcp__sahte__selam_ver"}])
-        izin("mcp__sahte__selam_ver", {"x": 1, "ad": "Ayşe"}, devam)
+        if "IKI" in metin:
+            izin("mcp__sahte__kayit_oku", {"y": 2}, lambda c: None)
+        izin("mcp__sahte__kayit_ara" if "ARA" in metin else "mcp__sahte__selam_ver", {"x": 1, "ad": "Ayşe"}, devam)
         if "OLUR" in metin:
             time.sleep(0.3); os._exit(3)
     elif "KOMUT" in metin:

@@ -6596,6 +6596,8 @@ def test():
                       for m_, so_, ko_ in (("haiku", False, ""), ("opus", True, "eski-kimlik")))
     assert "--strict-mcp-config" in cl_yaz and cl_yaz[cl_yaz.index("--session-id") + 1] == "yeni-kimlik" and "acceptEdits" in cl_yaz
     assert "--strict-mcp-config" not in cl_oku and cl_oku[cl_oku.index("--resume") + 1] == "eski-kimlik" and "plan" in cl_oku and "Write" in cl_oku
+    assert all(map(kos.mcp_okuma_mi, ("search_mevzuat", "get_mevzuat_article_content", "emsal_ara", "emsal_karar_oku", "mail_oku", "COMPOSIO_SEARCH_TOOLS", "getIssue")))
+    assert not any(map(kos.mcp_okuma_mi, ("mail_gonder", "mail_sil", "ara_gonder", "find_and_replace", "COMPOSIO_MULTI_EXECUTE_TOOL", "COMPOSIO_REMOTE_BASH_TOOL", "deleteItem", "maskele_belge", "")))
     hk = kos.komut({"ad": "t", "arac": "claude", "model": "haiku"}, "g", r"C:\calisma", True, None, ())[0]  # salt okur Haiku plan kipinde Sonnet olur
     assert "plan" not in hk and hk[hk.index("--permission-mode") + 1] == "default" and "Write" in hk, hk
     assert kos.son_yanit_ayikla("claude", "Yanıt\n") == "Yanıt"
@@ -6891,6 +6893,22 @@ def test():
             bekle(lambda: meta(a)["durum"] == "bitti", "ikinci tur bitti")
             assert "mcp: sahte/selam_ver failed" in logm(a) and "user rejected" in logm(a)
             assert [m for m in gonderilen() if m.get("id") == 102] == [{"id": 102, "result": {"action": "decline", "content": None}}]
+            # sohbet izni: okuma aracı bir kez onaylanır, aynı sohbette sorulmaz; okuma olmayan araç yine sorulur
+            s = ck("sohbet"); codex_canli.baslat_tur(s, "selam ARA", "m", cw)
+            bekle(lambda: meta(s)["durum"] == "bekliyor", "sohbet izni bekliyor")
+            codex_canli.onay_ver(s, meta(s)["onay_bekleyen"][0]["anahtar"], "sohbet")
+            bekle(lambda: meta(s)["durum"] == "bitti", "sohbet izni bitti")
+            mesaj_gonder(s, "selam ARA yine")
+            bekle(lambda: meta(s)["durum"] == "bitti" and logm(s).count("SAHTE-MCP-CEVAP-42") >= 2, "sohbet izni sormadan bitti")
+            assert logm(s).count("onay istendi") == 1 and "onay verildi (sohbet izni): sahte/kayit_ara" in logm(s)
+            mesaj_gonder(s, "selam ver")
+            bekle(lambda: meta(s)["durum"] == "bekliyor", "okuma olmayan araç yine sorulur")
+            try:
+                codex_canli.onay_ver(s, meta(s)["onay_bekleyen"][0]["anahtar"], "sohbet"); raise SystemExit("okuma olmayan araca sohbet izni verildi")
+            except AssertionError:
+                pass
+            codex_canli.durdur(s)
+            assert s not in codex_canli._mcp_izin
             # bilinmeyen istek (item/tool/requestUserInput): otomatik reddedilir, asla kabul edilmez
             c = ck("bilinmeyen"); codex_canli.baslat_tur(c, "BILINMEYEN", "m", cw)
             bekle(lambda: meta(c)["durum"] == "bitti", "bilinmeyen bitti")
@@ -7012,6 +7030,23 @@ def test():
             assert y["response"]["behavior"] == "deny" and "reddetti" in y["response"]["message"] and "(deny)" in logc(a)
             # kalıcı kural/öneri/oturum izni HİÇ gönderilmez
             assert not any(x in json.dumps(yanitlar()) for x in ("updatedPermissions", "acceptForSession", "permission_suggestions", "addRules", "always"))
+            # sohbet izni: aynı anda bekleyen iki okuma aracı tek kararla geçer, sonraki turda sorulmaz; okuma olmayan araç ve başka sohbet yine sorar
+            s = baslat_c("selam ARA IKI")
+            bekle_c(lambda: len(kart_c(s).get("onay_bekleyen") or []) == 2, "iki onay bekliyor")
+            claude_canli.onay_ver(s, kart_c(s)["onay_bekleyen"][0]["anahtar"], "sohbet")
+            bekle_c(lambda: kart_c(s)["durum"] == "bitti", "sohbet izni bitti")
+            mesaj_gonder("s:" + s, "selam ARA yine")
+            bekle_c(lambda: "onay verildi (sohbet izni): sahte/kayit_ara" in logc(s) and kart_c(s)["durum"] == "bitti", "sormadan bitti")
+            assert logc(s).count("onay istendi") == 2
+            assert yanitlar()[-1]["response"] == {"behavior": "allow", "updatedInput": {"x": 1, "ad": "Ayşe"}}
+            mesaj_gonder("s:" + s, "selam ver")
+            bekle_c(lambda: kart_c(s)["durum"] == "bekliyor", "okuma olmayan araç yine sorulur")
+            assert "her seferinde" in (hata_mi(claude_canli.onay_ver, s, kart_c(s)["onay_bekleyen"][0]["anahtar"], "sohbet") or "")
+            claude_canli.durdur(s)
+            assert s not in claude_canli._mcp_izin
+            s2 = baslat_c("selam ARA")
+            bekle_c(lambda: kart_c(s2)["durum"] == "bekliyor", "başka sohbet yine sorar")
+            claude_canli.durdur(s2)
             # tur sürerken gelen mesaj reddedilir (bekleyen onay yok)
             yv = baslat_c("YAVAS tur")
             assert "Tur sürüyor" in (hata_mi(mesaj_gonder, "s:" + yv, "çok erken") or "")
