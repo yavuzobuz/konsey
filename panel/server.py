@@ -6598,6 +6598,17 @@ def test():
     assert "--strict-mcp-config" not in cl_oku and cl_oku[cl_oku.index("--resume") + 1] == "eski-kimlik" and "plan" in cl_oku and "Write" in cl_oku
     assert all(map(kos.mcp_okuma_mi, ("search_mevzuat", "get_mevzuat_article_content", "emsal_ara", "emsal_karar_oku", "mail_oku", "COMPOSIO_SEARCH_TOOLS", "getIssue")))
     assert not any(map(kos.mcp_okuma_mi, ("mail_gonder", "mail_sil", "ara_gonder", "find_and_replace", "COMPOSIO_MULTI_EXECUTE_TOOL", "COMPOSIO_REMOTE_BASH_TOOL", "deleteItem", "maskele_belge", "")))
+    with tempfile.TemporaryDirectory() as td_i:  # geçici klasör izni ve salt okur Codex'in okuma araçları
+        tk = Path(tempfile.gettempdir()).resolve()
+        assert kos.gecici_klasor(str(tk / "is-1" / "a" / "b.md")) == str(tk / "is-1") == kos.gecici_klasor(str(tk / "is-1"), True)
+        assert not any(map(kos.gecici_klasor, (str(tk / "tek.md"), str(tk / "claude" / "x" / "a.md"), str(tk / "is-1" / ".." / ".." / "a" / "b.md"), str(Path.home() / "a" / "b.md"), "is-1/a.md", "", str(tk))))
+        ct = Path(td_i) / "config.toml"
+        ct.write_text('[mcp_servers.mevzuat]\ncommand = "x"\n', encoding="utf-8")
+        oi = kos.codex_okuma_izinleri(ct)
+        assert oi and all(x.startswith("mcp:mevzuat/") and CODEX_MCP_KURAL.match(x) for x in oi) and kos.codex_okuma_izinleri(Path(td_i) / "yok.toml") == []
+        with patch.object(kos, "codex_okuma_izinleri", lambda: oi):
+            cx = [" ".join(kos.komut({"ad": "t", "arac": "codex", "model": "m"}, "g", td_i, so, None, [oi[0]])[0]) for so in (True, False)]
+        assert cx[0].count("approval_mode") == len(oi) and cx[1].count("approval_mode") == 1  # tekrar yok; yazan üye yalnız kartta onaylananı alır
     hk = kos.komut({"ad": "t", "arac": "claude", "model": "haiku"}, "g", r"C:\calisma", True, None, ())[0]  # salt okur Haiku plan kipinde Sonnet olur
     assert "plan" not in hk and hk[hk.index("--permission-mode") + 1] == "default" and "Write" in hk, hk
     assert kos.son_yanit_ayikla("claude", "Yanıt\n") == "Yanıt"
@@ -7043,7 +7054,21 @@ def test():
             bekle_c(lambda: kart_c(s)["durum"] == "bekliyor", "okuma olmayan araç yine sorulur")
             assert "her seferinde" in (hata_mi(claude_canli.onay_ver, s, kart_c(s)["onay_bekleyen"][0]["anahtar"], "sohbet") or "")
             claude_canli.durdur(s)
-            assert s not in claude_canli._mcp_izin
+            assert s not in claude_canli._sohbet_izin
+            gk = Path(tempfile.gettempdir()).resolve() / "konsey-izin-deneme"  # dosya yazılmaz: sahte claude yalnız izin ister
+            s = baslat_c(f"GECICI {gk / 'a.md'}")
+            bekle_c(lambda: kart_c(s)["durum"] == "bekliyor", "geçici klasör bekliyor")
+            assert kart_c(s)["onay_bekleyen"][0]["sohbetlik"] == str(gk)
+            claude_canli.onay_ver(s, kart_c(s)["onay_bekleyen"][0]["anahtar"], "sohbet")
+            bekle_c(lambda: kart_c(s)["durum"] == "bitti", "geçici klasör bitti")
+            mesaj_gonder("s:" + s, f"GECICI {gk / 'alt' / 'b.md'}")
+            bekle_c(lambda: "onay verildi (sohbet izni): Write" in logc(s) and kart_c(s)["durum"] == "bitti", "geçici klasör sormadan bitti")
+            for yol_g in (gk.parent / "baska-is" / "c.md", Path.home() / "d" / "e.md"):  # başka klasör yine sorulur
+                mesaj_gonder("s:" + s, f"GECICI {yol_g}")
+                bekle_c(lambda: kart_c(s)["durum"] == "bekliyor", "başka klasör yine sorulur")
+                claude_canli.onay_ver(s, kart_c(s)["onay_bekleyen"][0]["anahtar"], "ret")
+                bekle_c(lambda: kart_c(s)["durum"] == "bitti", "başka klasör ret")
+            claude_canli.durdur(s)
             s2 = baslat_c("selam ARA")
             bekle_c(lambda: kart_c(s2)["durum"] == "bekliyor", "başka sohbet yine sorar")
             claude_canli.durdur(s2)

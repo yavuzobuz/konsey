@@ -64,6 +64,8 @@ def tur(metin):
             time.sleep(0.3); os._exit(3)
     elif "KOMUT" in metin:
         izin("Bash", {"command": "echo merhaba", "description": "selam"}, lambda c: result("komut " + c["response"]["response"]["behavior"]))
+    elif "GECICI" in metin:  # GECICI <yol>
+        izin("Write", {"file_path": metin.split("GECICI ", 1)[1].strip(), "content": "içerik"}, lambda c: result("dosya " + c["response"]["response"]["behavior"]))
     elif "DOSYA" in metin:
         izin("Write", {"file_path": "C:/tmp/a.txt", "content": "içerik"}, lambda c: result("dosya " + c["response"]["response"]["behavior"]))
     elif "BILINMEYEN" in metin:

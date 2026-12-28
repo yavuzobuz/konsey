@@ -4299,7 +4299,7 @@ async function onayYanitla(kimlik, oturum, istek, karar) {
       {baslik: "// ONAY · KİŞİSEL VERİ ARACI", onayYazi: "İZİN VER"}
     )) return;
     await post("/api/onay", {id: oturum.id, anahtar: istek.anahtar, karar});
-    durum(karar === "ret" ? "İstek reddedildi." : karar === "sohbet" ? "Bu sohbette bu MCP'nin okuma ve arama araçları artık sorulmayacak." : "İzin verildi.");
+    durum(karar === "ret" ? "İstek reddedildi." : karar === "sohbet" ? istek.tur === "mcp" ? "Bu sohbette bu MCP'nin okuma ve arama araçları artık sorulmayacak." : "Bu sohbette bu geçici klasördeki dosyalar artık sorulmayacak." : "İzin verildi.");
   } catch (err) {
     durum("HATA: " + err.message, true);
   } finally {
@@ -4325,7 +4325,7 @@ function onayIstekleriCiz(kutu, istekler) {
     ${onayHassas(istek) ? '<br><span style="color:var(--y)">Bu araç kişisel verilere erişebilir.</span>' : ""}
     <div class="satir" style="margin:6px 0 0">
       <button type="button" data-onay-karar="kabul" data-onay-kimlik="${esc(kimlik)}">Bu isteğe izin ver</button>
-      ${istek.sohbetlik ? `<button type="button" data-onay-karar="sohbet" data-onay-kimlik="${esc(kimlik)}" title="Yalnız okuma ve arama araçları için geçerlidir. Gönderme, silme ve değiştirme yine sorulur. Sohbeti durdurursan izin kalkar.">Bu sohbette bu MCP'ye izin ver</button>` : ""}
+      ${istek.sohbetlik ? `<button type="button" data-onay-karar="sohbet" data-onay-kimlik="${esc(kimlik)}" title="${esc(istek.tur === "mcp" ? "Yalnız okuma ve arama araçları için geçerlidir. Gönderme, silme ve değiştirme yine sorulur. Sohbeti durdurursan izin kalkar." : `${istek.sohbetlik} içindeki dosyaları okuma ve yazma. Komutlar ve başka klasörler yine sorulur. Sohbeti durdurursan izin kalkar.`)}">${istek.tur === "mcp" ? "Bu sohbette bu MCP'ye izin ver" : `Bu sohbette ${esc(istek.sohbetlik.split(/[\\/]/).pop())} klasörüne izin ver`}</button>` : ""}
       <button type="button" class="kirmizi" data-onay-karar="ret" data-onay-kimlik="${esc(kimlik)}">Reddet</button>
     </div>
   </div>`).join("");

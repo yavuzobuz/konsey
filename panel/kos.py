@@ -4,7 +4,7 @@ Kullanım:  py -3 kos.py <uye-adi> <gorev.txt> [--cwd KLASOR] [--salt-oku] [--mo
 Model, efor ve rol ~/.konsey/takim.json içindeki aktif takımdan gelir; --model/--efor/--rol yalnız bu koşu için değiştirir.
 --cwd verilmezse paneldeki çalışma klasörü kullanılır. --konusma, bitişte yazılan kimlikle aynı sohbeti sürdürür.
 """
-import uuid, json, os, re, shutil, sqlite3, subprocess, sys, time, urllib.error, urllib.request
+import uuid, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time, tomllib, urllib.error, urllib.request
 from pathlib import Path
 from contextlib import closing
 import belge_md
@@ -24,6 +24,33 @@ def mcp_okuma_mi(arac):
     """Araç yalnız okuyor/arıyor mu? shortcut: yalnız ada bakar, emin değilse False (panel her seferinde sorar); MCP araç bildirimleri (readOnlyHint) gelirse ona geçilir."""
     sozler = {x.lower() for x in re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", arac)}
     return bool(sozler & MCP_OKUMA) and not sozler & MCP_YAZMA
+
+
+def gecici_klasor(yol, klasor_mu=False):
+    """Yol sistemin geçici klasöründeki bir iş klasörünün içindeyse o iş klasörü, değilse "". Bağlantılar ve '..' çözülür; öteki Claude oturumlarının klasörü (claude) verilmez."""
+    try:
+        if not os.path.isabs(yol):
+            return ""
+        kok = Path(tempfile.gettempdir()).resolve()
+        parca = Path(yol).resolve().relative_to(kok).parts
+    except (OSError, ValueError):
+        return ""
+    return str(kok / parca[0]) if len(parca) > (0 if klasor_mu else 1) and parca[0].lower() != "claude" else ""
+
+
+# Salt okur Codex üyesi (denetçi vb.) onay soramaz ve reddedilince koşu yarıda kalır: bu okuma araçları baştan izinlidir.
+CODEX_OKUMA_MCP = {"mevzuat": ("search_mevzuat", "get_mevzuat_article_content", "get_mevzuat_article_tree"),
+                   "yargi-local": ("emsal_ara", "emsal_karar_oku", "uyap_emsal_ara", "uyap_emsal_karar_oku", "yonetmelik_ara", "yonetmelik_oku")}
+
+
+def codex_okuma_izinleri(yol=None):
+    """Yalnız config.toml'da tanımlı sunucular: tanımsız sunucuya izin satırı vermek Codex ayarını bozar."""
+    yol = yol or Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+    try:
+        kurulu = tomllib.loads(Path(yol).read_text(encoding="utf-8")).get("mcp_servers") or {}
+    except (OSError, ValueError):
+        return []
+    return [f"mcp:{s}/{a}" for s, araclar in CODEX_OKUMA_MCP.items() if s in kurulu for a in araclar]
 
 
 def son_yanit_ayikla(arac, ham, durum="bitti"):
@@ -422,7 +449,7 @@ def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma="", ekler=
         return [exe, "-p", "--model", model, *(["--effort", efor_degeri] if efor_degeri else []), *oturum, *mcp, *izin], gorev
     if uye["arac"] == "codex":
         efor = ["-c", f'model_reasoning_effort="{uye["efor"]}"'] if uye.get("efor") else []
-        for k in ek_izin:  # kullanıcının kartta onayladığı MCP araçları, yalnız bu koşu için
+        for k in dict.fromkeys([*ek_izin, *(codex_okuma_izinleri() if salt_oku else [])]):  # kartta onaylananlar + salt okur üyenin okuma araçları, yalnız bu koşu için
             m = CODEX_MCP_KURAL.match(k)
             dogrula(m, f'geçersiz Codex ek izni: {k!r}')
             efor += ["-c", f'mcp_servers.{m.group(1)}.tools.{m.group(2)}.approval_mode="approve"']
