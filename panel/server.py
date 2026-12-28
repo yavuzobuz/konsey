@@ -3230,6 +3230,20 @@ def _proje_uyumlu_mu(proje_yolu, cwd):
     return bool(p and c and (c == p or c.startswith(p.rstrip("\\/") + os.sep)))
 
 
+def _mcp_pasif_yolu():
+    return KOK / "mcp-pasif.json"  # Claude'da genel aç/kapat yok: kapatılan kaydın tamamı (gizli değerleriyle) burada bekler
+
+
+def _mcp_pasif_oku():
+    try:
+        d = json.loads(oku_atomik(_mcp_pasif_yolu()))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(d, dict):
+        raise ValueError("mcp-pasif.json bozuk")
+    return d
+
+
 def mcpler_getir(yenile=False):
     liste = []
     okunamadi = {"claude": False, "codex": False}
@@ -3263,6 +3277,16 @@ def mcpler_getir(yenile=False):
     except FileNotFoundError:
         pass
     except (OSError, ValueError):
+        okunamadi["claude"] = True
+    try:
+        for ad, cfg in _mcp_pasif_oku().items():
+            liste.append({
+                "ad": ad, "arac": "claude", "tur": cfg.get("type") or ("http" if cfg.get("url") else "stdio"),
+                "hedef": _mcp_hedef(cfg), "durum": "kapalı", "durum_kod": "kapali", "kapsam": "kullanıcı",
+                "kapsam_tur": "pasif", "proje_yolu": "", "proje_uyumlu": True, "onbellekten": False,
+                "baslik_sayisi": len(cfg.get("headers") or {}) + len(cfg.get("env") or {}),
+            })
+    except (OSError, ValueError, AttributeError):
         okunamadi["claude"] = True
 
     try:
@@ -3521,7 +3545,13 @@ def mcp_sil(ad, arac, kapsam="", proje_yolu=""):
     exe = cli_bul(arac) or arac
     if arac == "claude":
         kapsam = str(kapsam or "").strip().lower()
-        if kapsam == "proje":
+        if kapsam == "pasif":  # yalnız bekleyen kopya silinir; aynı adlı etkin kayda dokunulmaz
+            with _mcp_durum_kilit:
+                pasif = _mcp_pasif_oku()
+                ok, msg = pasif.pop(ad, None) is not None, "pasif kayıt bulunamadı"
+                if ok:
+                    yaz_atomik(_mcp_pasif_yolu(), json.dumps(pasif, ensure_ascii=False, indent=1))
+        elif kapsam == "proje":
             # MCP-03: yalnız seçili projenin kaydı silinir; asla kullanıcı (-s user) kapsamına düşülmez
             proje_yolu = str(proje_yolu or "").strip()
             dogrula(proje_yolu and os.path.isdir(proje_yolu), "proje kapsamlı silme için geçerli bir proje klasörü gerekli")
@@ -3538,15 +3568,70 @@ def mcp_sil(ad, arac, kapsam="", proje_yolu=""):
     return mcpler_getir(yenile=True)
 
 
+_mcp_durum_kilit = threading.Lock()
+
+
+def _codex_mcp_durum(ad, etkin):
+    """config.toml'da yalnız [mcp_servers.<ad>] enabled satırını değiştirir; başka bir şey değişecekse yazmaz."""
+    tf = _codex_config_yolu()
+    metin = tf.read_text(encoding="utf-8")
+    beklenen = tomllib.loads(metin)
+    dogrula(isinstance((beklenen.get("mcp_servers") or {}).get(ad), dict), f"'{ad}' Codex yapılandırmasında yok")
+    beklenen["mcp_servers"][ad]["enabled"] = etkin
+    satirlar = metin.splitlines()
+    idx = next((i for i, l in enumerate(satirlar) if l.strip() in (f"[mcp_servers.{ad}]", f'[mcp_servers."{ad}"]')), None)
+    dogrula(idx is not None, f"{tf} içinde [mcp_servers.{ad}] bölümü bulunamadı")
+    son = next((i for i in range(idx + 1, len(satirlar)) if satirlar[i].strip().startswith("[")), len(satirlar))
+    satirlar[idx + 1:son] = [f"enabled = {'true' if etkin else 'false'}"] + [l for l in satirlar[idx + 1:son] if not re.match(r"^\s*enabled\s*=", l)]
+    yeni = "\n".join(satirlar) + ("\n" if metin.endswith("\n") else "")
+    dogrula(tomllib.loads(yeni) == beklenen, "Codex ayarı güvenle değiştirilemedi; dosyaya dokunulmadı")
+    yaz_atomik(tf, yeni)
+
+
+def _claude_mcp_durum(ad, etkin):
+    """Kapat: kayıt önce mcp-pasif.json'a kopyalanır, sonra Claude'dan çıkarılır. Aç: Claude'a eklenip doğrulanınca kopya silinir."""
+    exe = cli_bul("claude") or "claude"
+    pasif, simdi = _mcp_pasif_oku(), _claude_user_mcp_oku(ad)
+
+    def pasif_yaz():
+        yaz_atomik(_mcp_pasif_yolu(), json.dumps(pasif, ensure_ascii=False, indent=1))
+    if not etkin:
+        dogrula(simdi, f"'{ad}' Claude'un genel ayarında yok")
+        dogrula(ad not in pasif, f"aynı adla kapalı bir '{ad}' kaydı var; önce onu sil")
+        pasif[ad] = simdi
+        pasif_yaz()
+        _komut_calistir([exe, "mcp", "remove", "-s", "user", ad])
+        kalan = json.loads(_claude_json_yolu().read_text(encoding="utf-8")).get("mcpServers") or {}  # okunamazsa hata: kopya durur
+        if ad in kalan:
+            del pasif[ad]
+            pasif_yaz()
+            raise ValueError("Claude kaydı çıkarmadı; MCP hâlâ açık")
+        return
+    cfg = pasif.get(ad)
+    dogrula(isinstance(cfg, dict), f"'{ad}' için kapalı kayıt yok")
+    dogrula(not simdi, f"Claude'da aynı adla açık bir '{ad}' kaydı var; önce onu sil")
+    _komut_calistir([exe, "mcp", "add-json", "-s", "user", ad, json.dumps(cfg, ensure_ascii=False)])
+    yeni = _claude_user_mcp_oku(ad) or {}
+    dogrula(all(yeni.get(k) == v for k, v in cfg.items()), "Claude kaydı aynı ayarlarla geri almadı; kapalı kopya duruyor")  # CLI çıktısı gizli değer içerebilir, gösterilmez
+    del pasif[ad]
+    pasif_yaz()
+
+
 def mcp_durum(ad, arac, etkin):
     ad = str(ad or "").strip()
-    dogrula(arac == "agy", "aç/kapat yalnızca agy için desteklenir")
+    dogrula(arac in MCP_ARACLAR, "geçersiz araç")
     dogrula(MCP_AD.match(ad), "geçersiz MCP adı")
-    exe = cli_bul("agy") or "agy"
-    ok, msg = _komut_calistir([exe, "mcp", "enable" if etkin else "disable", ad], AGY_SURE)
-    _agy_mcp["veri"] = None
-    dogrula(ok, msg or "durum değiştirilemedi")
-    return mcpler_getir(yenile=True)
+    if arac == "agy":
+        exe = cli_bul("agy") or "agy"
+        ok, msg = _komut_calistir([exe, "mcp", "enable" if etkin else "disable", ad], AGY_SURE)
+        _agy_mcp["veri"] = None
+        dogrula(ok, msg or "durum değiştirilemedi")
+        return mcpler_getir(yenile=True)
+    with _mcp_durum_kilit:
+        (_codex_mcp_durum if arac == "codex" else _claude_mcp_durum)(ad, etkin)
+    if _agy_mcp["veri"] is not None:
+        _agy_mcp["zaman"] = time.time()  # agy değişmedi: ~40 sn süren listesi yeniden okunmasın
+    return mcpler_getir()
 
 
 def _composio_connect_mi(url):
@@ -7129,7 +7214,7 @@ def test():
             # boşta kapanma: süreç kapanır, durum 'bitti' kalır, sonraki mesaj --resume ile sürer
             claude_canli.BOSTA_SN = 1
             g = baslat_c("merhaba")
-            bekle_c(lambda: kart_c(g)["durum"] == "bitti" and not claude_canli.var_mi(g), "boşta kapanma", 10)
+            bekle_c(lambda: kart_c(g)["durum"] == "bitti" and not claude_canli.var_mi(g), "boşta kapanma", 60)  # taskkill yavaş makinede oturum başına saniyeler sürer
             assert kart_c(g)["durum"] == "bitti" and "boşta" in logc(g)
             claude_canli.BOSTA_SN = 1800
             mesaj_gonder("s:" + g, "devam"); bekle_c(lambda: kart_c(g)["durum"] == "bitti" and claude_canli.var_mi(g), "boşta sonrası resume")
@@ -7614,6 +7699,44 @@ def test():
             assert "py" not in next(iter(kd_["projects"].values()))["mcpServers"] and "x" in kd_["mcpServers"] and "x" in next(iter(kd_["projects"].values()))["mcpServers"]
             assert all("user" not in c[0] for c in cagri), cagri
 
+        # aç/kapat: Claude kaydı kapanınca gizli değerleriyle saklanır, açılınca aynen döner; CLI başarısızsa hiçbir şey kaybolmaz
+        cd2, mp = tw / "claude2.json", tw / "mcp-pasif.json"
+        kayit = {"type": "stdio", "command": "node", "args": ["k.js"], "env": {"API_KEY": "gizli-deger"}}
+        cd2.write_text(json.dumps({"mcpServers": {"k": kayit, "z": {"type": "http", "url": "https://z.example"}}}), encoding="utf-8")
+        cli_calisir = [True]
+
+        def claude_cmd(cmd, sure=30, cwd=None):
+            if not cli_calisir[0]:
+                return False, "olmadı gizli-deger"
+            d_ = json.loads(cd2.read_text(encoding="utf-8"))
+            if cmd[2] == "remove":
+                d_["mcpServers"].pop(cmd[-1], None)
+            else:
+                d_["mcpServers"][cmd[-2]] = json.loads(cmd[-1])
+            cd2.write_text(json.dumps(d_), encoding="utf-8")
+            return True, "ok"
+        acik = lambda: json.loads(cd2.read_text(encoding="utf-8"))["mcpServers"]
+        with patch.dict(globals(), {"_claude_json_yolu": lambda: cd2, "_mcp_pasif_yolu": lambda: mp, "_agy_mcpler": lambda yenile=False: [],
+                                    "_komut_calistir": claude_cmd, "cli_bul": lambda a: a, "takim_oku": takim_sahte(diger)}):
+            cli_calisir[0] = False
+            assert "hâlâ açık" in (hm(mcp_durum, "k", "claude", False) or "") and acik()["k"] == kayit and _mcp_pasif_oku() == {}
+            cli_calisir[0] = True
+            r_ = mcp_durum("k", "claude", False)
+            satir_ = [m for m in r_["mcpler"] if m["ad"] == "k" and m["arac"] == "claude"]
+            assert "k" not in acik() and _mcp_pasif_oku() == {"k": kayit} and [m["durum"] for m in satir_] == ["kapalı"] and "k" not in r_["motorlar"]["claude"]
+            assert "gizli-deger" not in json.dumps(r_)
+            cli_calisir[0] = False
+            h_ = hm(mcp_durum, "k", "claude", True) or ""
+            assert "kopya duruyor" in h_ and "gizli-deger" not in h_ and _mcp_pasif_oku() == {"k": kayit}
+            cli_calisir[0] = True
+            mcp_durum("k", "claude", True)
+            assert acik()["k"] == kayit and _mcp_pasif_oku() == {}
+            mcp_durum("z", "claude", False)
+            mcp_sil("z", "claude", "pasif")
+            assert _mcp_pasif_oku() == {} and "k" in acik() and hm(mcp_sil, "k", "claude", "pasif") and "k" in acik()  # etkin kayda dokunmaz
+            mp.write_text("{bozuk", encoding="utf-8")
+            assert hm(mcp_durum, "k", "claude", False) and "k" in acik() and mp.read_text(encoding="utf-8") == "{bozuk"  # bozuk dosyanın üstüne yazılmaz
+
         # MCP-05: CODEX_HOME + TOML başlık doğrulaması
         ch = tw / "codex_home"
         ch.mkdir()
@@ -7630,6 +7753,15 @@ def test():
             t_ = tomllib.loads(cfgx.read_text(encoding="utf-8"))["mcp_servers"]["a"]
             assert t_["http_headers"] == {"X-K": "2", "X-Y": "z"} and t_["url"] == "https://old.example/mcp" and cfgx.read_text(encoding="utf-8").count("http_headers") == 1
             _codex_http_baslik_yaz("a", {})  # başlık yoksa dokunmaz
+            # aç/kapat: yalnız enabled satırı değişir, komşu bölüm ve alt tablo korunur
+            ck_ = '# not\nmodel = "m"\n\n[mcp_servers.a]\ncommand = "x"\n\n[mcp_servers.a.env]\nK = "1"\n\n[mcp_servers."b"]\nenabled = true\ncommand = "y"\n'
+            cfgx.write_text(ck_, encoding="utf-8")
+            _codex_mcp_durum("a", False)
+            _codex_mcp_durum("b", False)
+            t_ = tomllib.loads(cfgx.read_text(encoding="utf-8"))["mcp_servers"]
+            assert t_ == {"a": {"enabled": False, "command": "x", "env": {"K": "1"}}, "b": {"enabled": False, "command": "y"}} and "# not" in cfgx.read_text(encoding="utf-8")
+            _codex_mcp_durum("a", True)
+            assert tomllib.loads(cfgx.read_text(encoding="utf-8"))["mcp_servers"]["a"]["enabled"] is True and hm(_codex_mcp_durum, "yok", False)
             # MCP-04: codex güncellemesi başarısız olursa önceki yapılandırma geri yüklenir; claude başarılı → kısmi
             cfgx.write_text(orijinal, encoding="utf-8")
 

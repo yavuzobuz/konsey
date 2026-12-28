@@ -4948,7 +4948,6 @@ function mcpCiz() {
   const rozet = m => [
     (m.onbellekten || m.durum_kod === "onbellekten") ? `<span class="etiket uyari" title="Canlı liste alınamadı; bu kayıt eski önbellekten geliyor">önbellekten</span>` : "",
     m.durum_kod === "okunamadi" ? `<span class="etiket uyari" title="Durum bilgisi ayrıştırılamadı">durum okunamadı</span>` : "",
-    (m.durum_kod === "kapali" || m.durum === "kapalı") ? `<span class="etiket uyari" title="Kayıtlı ama kapalı">kapalı</span>` : "",
     m.kapsam_tur === "proje" ? (m.proje_uyumlu === false
       ? `<span class="etiket uyari" title="Bu proje MCP'si şu anki çalışma klasörüyle eşleşmiyor; takım matrisine dahil edilmez (${esc(m.proje_yolu)})">başka proje</span>`
       : `<span class="etiket ok" title="${esc(m.proje_yolu)}">bu proje</span>`) : "",
@@ -4960,15 +4959,15 @@ function mcpCiz() {
           <span class="etiket">${esc(m.arac)}</span>
           <b>${esc(m.ad)}</b>
           <span class="etiket">${esc(m.tur)}</span>
-          <span class="etiket ${m.durum === "etkin" ? "ucretsiz" : ""}">${esc(m.durum)}</span>
+          <span class="etiket ${m.durum === "etkin" ? "ucretsiz" : "uyari"}">${esc(m.durum)}</span>
           ${m.kapsam && m.kapsam !== "kullanıcı" ? `<span class="etiket">@${esc(m.kapsam)}</span>` : ""}
           ${rozet(m)}
         </div>
         <div class="kodId">${esc(m.hedef)}</div>
       </div>
       <div class="modAksiyon">
-        ${m.arac === "agy" ? `<button data-mcp-durum="${esc(m.ad)}" data-etkin="${m.durum === "etkin" ? "0" : "1"}">${m.durum === "etkin" ? "Kapat" : "Aç"}</button>` : ""}
-        <button class="kirmizi" data-mcp-sil="${esc(m.ad)}" data-arac="${esc(m.arac)}" data-kapsam="${esc(m.kapsam_tur || "")}" data-proje-yolu="${esc(m.proje_yolu || "")}" title="${m.kapsam_tur === "proje" ? "Yalnız bu projenin kaydını siler (kullanıcı kapsamına dokunmaz)" : "Kullanıcı kapsamındaki kaydı siler"}">× Sil</button>
+        ${m.kapsam_tur !== "proje" ? `<button data-mcp-durum="${esc(m.ad)}" data-arac="${esc(m.arac)}" data-hedef="${esc(m.hedef)}" title="${m.durum === "etkin" ? "Ayarları silmeden kapatır; yeni başlayan işlerde geçerli olur" : "Aynı ayarlarla yeniden açar"}" data-etkin="${m.durum === "etkin" ? "0" : "1"}">${m.durum === "etkin" ? "Kapat" : "Aç"}</button>` : ""}
+        <button class="kirmizi" data-mcp-sil="${esc(m.ad)}" data-arac="${esc(m.arac)}" data-kapsam="${esc(m.kapsam_tur || "")}" data-proje-yolu="${esc(m.proje_yolu || "")}" title="${m.kapsam_tur === "proje" ? "Yalnız bu projenin kaydını siler (kullanıcı kapsamına dokunmaz)" : m.kapsam_tur === "pasif" ? "Kapalı kaydı ve saklanan ayarlarını siler" : "Kullanıcı kapsamındaki kaydı siler"}">× Sil</button>
       </div>
     </div>`).join("") : `<div class="bos">Yüklü MCP sunucusu bulunamadı.</div>`);
 }
@@ -5531,13 +5530,18 @@ $("#mcpEkleBtn").onclick = async () => {
 $("#mcpListe").addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.mcpSil) {
-    const kapsamYazi = b.dataset.kapsam === "proje" ? ` (YALNIZ proje kapsamı: ${b.dataset.projeYolu})` : (b.dataset.arac === "claude" ? " (kullanıcı kapsamı)" : "");
+    const kapsamYazi = b.dataset.kapsam === "proje" ? ` (YALNIZ proje kapsamı: ${b.dataset.projeYolu})` : (b.dataset.kapsam === "pasif" ? " (kapalı kayıt; saklanan ayarları da silinir)" : b.dataset.arac === "claude" ? " (kullanıcı kapsamı)" : "");
     if (!await onayModal(`${b.dataset.arac} içinden "${b.dataset.mcpSil}" silinsin mi?${kapsamYazi}`, {baslik: "// MCP SİL", onayYazi: "SİL", tehlike: true})) return;
     try { mcpVeri = await post("/api/mcp-sil", {ad: b.dataset.mcpSil, arac: b.dataset.arac, kapsam: b.dataset.kapsam || "", proje_yolu: b.dataset.projeYolu || ""}); mcpCiz(); durum(`${b.dataset.mcpSil} silindi`); }
     catch (err) { durum("HATA: " + err.message, true); }
   } else if (b.dataset.mcpDurum) {
-    try { mcpVeri = await post("/api/mcp-durum", {ad: b.dataset.mcpDurum, arac: "agy", etkin: b.dataset.etkin === "1"}); mcpCiz(); durum(`${b.dataset.mcpDurum} güncellendi`); }
-    catch (err) { durum("HATA: " + err.message, true); }
+    const etkin = b.dataset.etkin === "1", arac = b.dataset.arac;
+    if (!etkin && /kvkk/i.test(b.dataset.mcpDurum + b.dataset.hedef) && !await onayModal(
+      `"${b.dataset.mcpDurum}" kapanırsa ${arac} belgelerdeki kişisel verileri maskeleyemez. Yine de kapatılsın mı?`, {baslik: "// GİZLİLİK KORUMASI", onayYazi: "KAPAT", tehlike: true})) return;
+    b.disabled = true;
+    durum(`${b.dataset.mcpDurum} ${etkin ? "açılıyor" : "kapatılıyor"}…`);
+    try { mcpVeri = await post("/api/mcp-durum", {ad: b.dataset.mcpDurum, arac, etkin}); mcpCiz(); durum(`${b.dataset.mcpDurum} ${etkin ? "açıldı" : "kapatıldı"} (${arac}); yeni işlerde geçerli`); }
+    catch (err) { durum("HATA: " + err.message, true); b.disabled = false; }
   }
 });
 $("#mcpYenile").onclick = () => mcpYukle(true);
