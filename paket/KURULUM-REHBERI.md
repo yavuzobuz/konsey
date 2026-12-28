@@ -17,7 +17,7 @@ Sen işi verirsin, ajanlar yapar; bir **izleme paneli**nden kimin ne dediğini v
 | **Codex** (`codex`) | İsteğe bağlı | `npm install -g @openai/codex`, sonra `codex login` |
 | **Agy** (`agy`) | İsteğe bağlı | `Kur.bat` kurabilir. Kuruluysa ama bulunamıyorsa yeni terminal aç (PATH yenilenir) |
 | OpenCode (`opencode`) | İsteğe bağlı | `Kur.bat` kurabilir (winget ya da npm). OpenCode üyeleri yalnız bu komutla çalışır; kurulu değilse o üye hata verir (OpenRouter API ile çalışır, CLI gerekmez) |
-| OpenRouter / OpenCode API anahtarı | İsteğe bağlı | Yalnız bu sağlayıcıların modellerini kullanacaksan; panelde **MODELLER** sekmesinden kaydedilir |
+| OpenRouter / OpenCode API anahtarı | İsteğe bağlı | Yalnız bu sağlayıcıların modellerini kullanacaksan; panelde **Araçlar › Modeller** sayfasından kaydedilir |
 
 İsteğe bağlı araçlar kurulu değilse yalnız onları kullanan takım üyeleri çalışmaz; gerisi etkilenmez.
 
@@ -86,12 +86,12 @@ Sol üstteki **GÖREV VER** kutusuna işi yaz (dosya, klasör, pano görüntüs�
 - **Çalışma klasörü** = ajanların dosya okuyup yazabildiği yer. Önemli bir klasörse önceden yedeğini ya da git kaydını al.
 
 ### Takım, model ve efor
-**TAKIM** kutusunda her üyenin aracını, modelini ve **eforunu** (akıl yürütme düzeyi: düşük → maksimum) seçersin. Takımları kopyalayıp farklı düzenler tutabilirsin. **MODELLER** sekmesinden OpenRouter/OpenCode kataloğundan model ekler, API anahtarını kaydedersin.
+**TAKIM** kutusunda her üyenin aracını, modelini ve **eforunu** (akıl yürütme düzeyi: düşük → maksimum) seçersin. Takımları kopyalayıp farklı düzenler tutabilirsin. **Araçlar › Modeller** sayfasından OpenRouter/OpenCode kataloğundan model ekler, API anahtarını kaydedersin.
 
 ### İzleme
-- **KARTLAR:** her ajan bir kart; ne dediği, ne yaptığı, aldığı sonuç canlı akar. Çalışanlar mürdüm renkte ve en üsttedir.
-- **CANVAS:** ajanlar düğüm olarak görünür; kontrolcü ortada, üyeler ona bağlı. Düğümü sürükle, tekerlekle yakınlaş, **sığdır** ile toparla.
-- Bir düğüme/karta tıklayınca sağda **ayrıntı çekmecesi** açılır.
+- **İşlerim:** her iş bir satır; tıklayınca sohbeti açılır. İzin bekleyen iş en üstte ayrı kutuda görünür. **Yeni iş** düğmesi görev formunu açar.
+- **Araçlar › Ajan haritası:** ajanlar düğüm olarak görünür; kontrolcü ortada, üyeler ona bağlı. Düğümü sürükle, tekerlekle yakınlaş, **sığdır** ile toparla.
+- Bir düğüme tıklayınca ya da işin ••• menüsünden *Model değiştir ve devam et* seçilince sağda **ayrıntı çekmecesi** açılır.
 
 ### Müdahale
 - **DURDUR:** Codex/Agy/OpenCode çalışmasını ve panelden başlattığın konsey oturumunu anında keser.
