@@ -6596,6 +6596,8 @@ def test():
                       for m_, so_, ko_ in (("haiku", False, ""), ("opus", True, "eski-kimlik")))
     assert "--strict-mcp-config" in cl_yaz and cl_yaz[cl_yaz.index("--session-id") + 1] == "yeni-kimlik" and "acceptEdits" in cl_yaz
     assert "--strict-mcp-config" not in cl_oku and cl_oku[cl_oku.index("--resume") + 1] == "eski-kimlik" and "plan" in cl_oku and "Write" in cl_oku
+    hk = kos.komut({"ad": "t", "arac": "claude", "model": "haiku"}, "g", r"C:\calisma", True, None, ())[0]  # salt okur Haiku plan kipinde Sonnet olur
+    assert "plan" not in hk and hk[hk.index("--permission-mode") + 1] == "default" and "Write" in hk, hk
     assert kos.son_yanit_ayikla("claude", "Yanıt\n") == "Yanıt"
     for kotu in (["mcp:a.b/c"], ["mcp:a/b\"; x"], ["read_file(C:\\x)"], ["mcp:/c"], ["mcp(a/b)"]):
         try:

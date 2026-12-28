@@ -405,7 +405,8 @@ def komut(uye, gorev, cwd, salt_oku, klasor=None, ek_izin=(), konusma="", ekler=
         oturum = ["--resume", konusma] if konusma else ["--session-id", yeni_oturum] if yeni_oturum else []
         # Haiku basit iş üyesidir: MCP sunucularını beklemek 2 sn'lik yanıtı 100 sn'nin üstüne çıkarıyor (ölçüldü)
         mcp = ["--strict-mcp-config"] if "haiku" in model else []
-        izin = ["--permission-mode", "plan", "--disallowedTools", "Edit", "Write", "NotebookEdit"] if salt_oku else ["--permission-mode", "acceptEdits"]
+        kip = "default" if "haiku" in model else "plan"  # plan kipi Haiku'yu Sonnet'e yükseltiyor (ölçüldü)
+        izin = ["--permission-mode", kip, "--disallowedTools", "Edit", "Write", "NotebookEdit"] if salt_oku else ["--permission-mode", "acceptEdits"]
         return [exe, "-p", "--model", model, *(["--effort", efor_degeri] if efor_degeri else []), *oturum, *mcp, *izin], gorev
     if uye["arac"] == "codex":
         efor = ["-c", f'model_reasoning_effort="{uye["efor"]}"'] if uye.get("efor") else []

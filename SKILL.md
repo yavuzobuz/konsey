@@ -77,7 +77,7 @@ Basit kademeye giden metin daha açık olur: adımları tek tek yaz, beklenen ç
 
 ## A. İş modu
 1. **Dağıt:** Kullanıcıya parça → üye listesini birkaç satırda yaz ve başlat. Bağımlı parçalar sırayla gider.
-2. **Kendin denetle:** Değişikliği baştan sona oku, testi kendin çalıştır, sayfayı aç. Üyenin "geçti" demesi kanıt değildir. Basit kademenin sayı, liste ve "bulunamadı" sonucunu mutlaka kendi komutunla karşılaştır.
+2. **Kendin denetle:** Değişikliği baştan sona oku, testi kendin çalıştır, sayfayı aç. Üyenin "geçti" demesi kanıt değildir. Basit kademenin sayı, liste ve "bulunamadı" sonucunu mutlaka kendi komutunla karşılaştır. Bu karşılaştırmada dosya aracını ya da borusuz tek komut kullan (`|`, `;`, `&&` yok): bileşik komut bazı CLI'larda ayrıca onay ister, onay sorulamayan koşuda işi durdurur.
 3. **Bağımsız denetim:** Zor parçalarda, kullanıcıya teslim edilecek kod ve hukuki metinde zorunludur. Denetçi yazanla **aynı firmadan olamaz** (Claude yazdıysa Codex, Codex yazdıysa Claude), kademesi yazanınkinden düşük olamaz ve basit kademeden seçilmez. `--rol denetci` ile çalıştır; işin aslını, ölçütü ve değişen dosyaları ver; `KABUL`/`GERİ` ve kanıt iste. Öbür firmadan açık üye yoksa aynı firmanın başka modelini kullan ve sonuçta belirt.
 4. **Hatalıysa:**
    - 1. hata → aynı üyeye, kanıt ve beklenen sonuçla geri gönder.
