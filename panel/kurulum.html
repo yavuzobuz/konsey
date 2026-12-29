@@ -258,7 +258,8 @@ const NEDEN = {
   python: {ad: "Python 3", gerekli: true, ne: "Panelin sunucusu ve tüm arka plan işleri Python ile çalışır.", yoksa: "Panel hiç açılmaz."},
   asistan: {ad: "En az bir yapay zekâ asistanı", gerekli: true, ne: "Claude, Codex, Agy veya OpenCode arasından birini kurmanız yeterlidir.", yoksa: "İş başlatamazsınız."},
   claude: {ad: "Claude Code (Anthropic)", gerekli: false, ne: "Ekibinizi yönetir. Anthropic hesabınızla tek başına da kullanabilirsiniz.", yoksa: "Ekip çalışmasını başlatamazsınız. Diğer asistanları tek başına kullanabilirsiniz."},
-  skill: {ad: "Konsey becerisi", gerekli: false, ne: "Claude’a ekip çalışmasını nasıl yöneteceğini anlatır.", yoksa: "Claude işleri ekibe dağıtamaz.", teknik: "Komut: /konsey · ~/.claude/skills/konsey"},
+  skill: {ad: "Konsey becerisi", gerekli: false, ne: "Claude, Codex, Agy ve OpenCode’a ekip çalışmasını nasıl yöneteceklerini anlatır. Hangisine “konsey” derseniz ekibi o yönetir.", yoksa: "Asistanlar işleri ekibe dağıtamaz.", teknik: "~/.claude/skills/konsey · ~/.codex/skills/konsey · ~/.agents/skills/konsey"},
+  composio: {ad: "Composio", gerekli: false, ne: "Gmail, Outlook, Takvim, Drive ve Notion gibi hesaplarınızı asistanlara bağlar. Paneldeki Bağlantılar sayfasından kurulur.", yoksa: "Asistanlar bu hesaplara Composio üzerinden erişemez. Kurumsal e-posta ayrıca bağlanabilir.", teknik: "https://connect.composio.dev/mcp"},
   klasor: {ad: "Çalışma klasörü", gerekli: true, ne: "Asistanların dosya okuyup yazabileceği tek yer. Dilekçe, dosya ve belgelerinizin bulunduğu klasörü seçin.", yoksa: "Görev başlatılamaz; asistanlar klasör dışına çıkmaz."},
   codex: {ad: "Codex (OpenAI)", gerekli: false, ne: "OpenAI hesabınızla teknik işler ve ikinci bir inceleme için kullanabilirsiniz.", yoksa: "Codex kullanan üyeler çalışmaz. Ekibinizi Claude ile yürütebilirsiniz."},
   agy: {ad: "Antigravity / Agy (Google)", gerekli: false, ne: "Google hesabınızla araştırma yapabilir ve taslak hazırlayabilirsiniz.", yoksa: "Agy’ye görev veremezsiniz."},
@@ -268,7 +269,7 @@ const NEDEN = {
   tarayici: {ad: "Edge veya Chrome", gerekli: false, ne: "Paneli adres çubuksuz, uygulama gibi bir pencerede açar.", yoksa: "Paneli tarayıcınızda açabilirsiniz.", teknik: "http://127.0.0.1:7777"},
   takim: {ad: "Aktif takım", gerekli: false, ne: "Hangi asistanın hangi rolde (ana işçi, danışman, denetçi…) çalışacağını belirler.", yoksa: "Kurulu olmayan bir aracı kullanan üye için başka bir araç seçin."},
   anahtar: {ad: "OpenRouter / OpenCode API anahtarı", gerekli: false, ne: "Bu iki sağlayıcının modellerini kullanmak için kişisel anahtarınız (Araçlar › Modeller bölümünden kaydedilir).", yoksa: "Anahtar isteyen modelleri kullanamazsınız."},
-  terminal_abi: {ad: "Etkileşimli terminal uyumu", gerekli: false, ne: "Araçlar menüsündeki Terminal’in düzgün çalışması için gereken Windows bileşenleridir.", yoksa: "TERMİNAL sekmesi çalışmayabilir; diğer özellikler etkilenmez."},
+  terminal_abi: {ad: "Etkileşimli terminal uyumu", gerekli: false, ne: "Araçlar menüsündeki Terminal’in düzgün çalışması için gereken Windows bileşenleridir.", yoksa: "Terminal çalışmayabilir; diğer özellikler etkilenmez."},
 };
 const asistanlar = ["claude","codex","agy","opencode"];
 const sira = id => asistanlar.includes(id) ? asistanlar.indexOf(id) : asistanlar.length;  // Yardımcı araçların kendi sırası korunur.

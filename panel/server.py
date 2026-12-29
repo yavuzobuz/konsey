@@ -1698,9 +1698,11 @@ def sistem_kontrol(yenile=False):
                 ekle("terminal_abi", "Etkileşimli terminal (ConPTY) uyumu", "uyari", str(abi))
     except Exception as e:
         ekle("terminal_abi", "Etkileşimli terminal (ConPTY) uyumu", "uyari", f"kontrol edilemedi: {e}")
-    sk = Path.home() / ".claude" / "skills" / "konsey" / "SKILL.md"
-    ekle("skill", "Konsey skill'i (/konsey komutu)", "tamam" if sk.exists() else ("eksik" if cliler.get("claude") else "uyari"), str(sk) if sk.exists() else "Kurulmamış.",
-         "" if sk.exists() else "Kur.bat'ı çalıştır", zorunlu=bool(cliler.get("claude")))  # skill yalnız Claude kontrolcüsü içindir
+    sk = {ad: (Path.home() / k / "skills" / "konsey" / "SKILL.md").exists() for ad, k in (("Claude", ".claude"), ("Codex", ".codex"), ("Agy", ".agents"))}
+    yoklar = [ad for ad, var in sk.items() if not var and cliler.get(ad.lower())]
+    ekle("skill", "Konsey becerisi", "eksik" if "Claude" in yoklar else "uyari" if yoklar or not any(sk.values()) else "tamam",
+         " · ".join(f"{ad}: {'kurulu' if var else 'yok'}" for ad, var in sk.items()),
+         "Kur.bat'ı çalıştır" if yoklar or not any(sk.values()) else "", zorunlu=bool(cliler.get("claude")))  # panelin ekip çalışmasını Claude yönetir
     try:
         ayar = (Path.home() / ".claude" / "settings.json").read_text(encoding="utf-8")
     except OSError:
