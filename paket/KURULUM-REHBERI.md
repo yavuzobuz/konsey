@@ -80,17 +80,17 @@ Pencere tam ekrandır, adres çubuğu yoktur. Tam ekrandan çıkmak için **F11*
 ## 4. Kullanım
 
 ### Görev verme
-Sol üstteki **GÖREV VER** kutusuna işi yaz (dosya, klasör, pano görüntüsü de ekleyebilirsin).
-- **TAKIM** modu: konsey toplanır. Kontrolcü (Opus) işi bölüp üyelere dağıtır, sonucu denetler.
-- **TEK CLI** modu: seçtiğin tek araç ve modelle doğrudan çalışır.
+Sağ üstteki **Yeni iş** düğmesine bas, işi yaz (dosya, klasör, pano görüntüsü de ekleyebilirsin).
+- **Ekip çalışması** modu: konsey toplanır. Kontrolcü (Opus) işi bölüp üyelere dağıtır, sonucu denetler.
+- **Tek asistan** modu: seçtiğin tek araç ve modelle doğrudan çalışır.
 - **Çalışma klasörü** = ajanların dosya okuyup yazabildiği yer. Önemli bir klasörse önceden yedeğini ya da git kaydını al.
 
 ### Takım, model ve efor
-**TAKIM** kutusunda her üyenin aracını, modelini ve **eforunu** (akıl yürütme düzeyi: düşük → maksimum) seçersin. Takımları kopyalayıp farklı düzenler tutabilirsin. **Araçlar › Modeller** sayfasından OpenRouter/OpenCode kataloğundan model ekler, API anahtarını kaydedersin.
+**Yeni iş › Gelişmiş** bölümünde her üyenin aracını, modelini ve **düşünme düzeyini** (düşük → maksimum) seçersin. Takımları kopyalayıp farklı düzenler tutabilirsin. **Araçlar › Modeller** sayfasından OpenRouter/OpenCode kataloğundan model ekler, API anahtarını kaydedersin.
 
 ### İzleme
-- **İşlerim:** her iş bir satır; tıklayınca sohbeti açılır. İzin bekleyen iş en üstte ayrı kutuda görünür. **Yeni iş** düğmesi görev formunu açar.
-- **Araçlar › Ajan haritası:** ajanlar düğüm olarak görünür; kontrolcü ortada, üyeler ona bağlı. Düğümü sürükle, tekerlekle yakınlaş, **sığdır** ile toparla.
+- **İşlerim:** her iş bir satır; tıklayınca sohbeti açılır. İzin bekleyen iş en üstte ayrı kutuda görünür. **Yeni iş** düğmesi görev penceresini açar.
+- **Araçlar › İş haritası:** ajanlar düğüm olarak görünür; kontrolcü ortada, üyeler ona bağlı. Düğümü sürükle, tekerlekle yakınlaş, **sığdır** ile toparla.
 - Bir düğüme tıklayınca ya da işin ••• menüsünden *Model değiştir ve devam et* seçilince sağda **ayrıntı çekmecesi** açılır.
 
 ### Müdahale
