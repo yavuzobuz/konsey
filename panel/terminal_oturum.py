@@ -23,6 +23,11 @@ _kilit = threading.Lock()
 _temizlik_basladi = False
 
 
+def ps_tirnak(metin) -> str:
+    """PowerShell tek tırnaklı metni. PowerShell kıvrık tırnakları (‘ ’ ‚ ‛) da metin sonu sayar; hepsi ikilenir."""
+    return "'" + re.sub("(['\u2018-\u201b])", r"\1\1", str(metin)) + "'"
+
+
 def abi_kontrol() -> dict:
     sonuc = {"python_surum": platform.python_version(), "mimari": platform.machine(),
              "winpty_tamam": False, "hata": "", "desteklenen_araclar": list(ARACLAR)}
@@ -120,7 +125,7 @@ def _pty_baslat(arac, cwd, env, boyut):
         exe = cmd
         satir = ' /D /V:OFF /S /C ""%KONSEY_TERMINAL_CLI%""'
     elif uzanti == ".ps1":
-        secili = "'" + exe.replace("'", "''") + "'"
+        secili = ps_tirnak(exe)
         exe, args = ps, ["-NoLogo", "-NoProfile", "-Command", "& " + secili]
         ortam = {k: v for k, v in ortam.items() if k.upper() != "PSMODULEPATH"}
     if arac == "codex":

@@ -1918,7 +1918,7 @@ def cli_terminal_ac(ad, *, mcp_ad=None):
                     if ad == "agy" else "Tarayıcıda Composio hesabını aç ve bağlantı iznini onayla.")
     KOK.mkdir(exist_ok=True)
     ps_yol = KOK / (f"composio-giris-{ad}.ps1" if mcp_ad else f"giris-{ad}.ps1")
-    ps_q = lambda s: "'" + str(s).replace("'", "''") + "'"
+    ps_q = terminal_oturum.ps_tirnak
     ek_yollar = ";".join(str(d) for d in bilinen_cli_klasorleri() if d.is_dir())
     arg_ps = " ".join(ps_q(a) for a in args)
     betik = "\r\n".join([
@@ -2847,7 +2847,7 @@ def gercek_terminal_ac(arac, cwd, sesli=False):
         exe = cli_bul(arac)
         dogrula(exe, f"{arac} kurulu değil; önce kurulumu tamamla")
     KOK.mkdir(exist_ok=True)
-    ps_q = lambda s: "'" + str(s).replace("'", "''") + "'"
+    ps_q = terminal_oturum.ps_tirnak
     ek_yollar = ";".join(str(d) for d in bilinen_cli_klasorleri() if d.is_dir())
     satirlar = ["[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
                 f"$Host.UI.RawUI.WindowTitle = {ps_q('Konsey :: ' + arac)}"]
@@ -6821,8 +6821,22 @@ def test():
                 raise SystemExit(f"sesli {kotu} reddedilmedi")
             except AssertionError:
                 assert len(cagrilar) == n
+        # giriş betikleri: metindeki ya da yoldaki kıvrık kesme işareti PowerShell metnini bitirmez
+        gercek_bul, giris_betikleri = cli_bul, []
+        globals()["cli_bul"] = lambda ad: "C:\\Ali’nin 'araç' klasörü\\" + ad + ".exe"
+        try:
+            for ad in ("claude", "codex", "agy"):
+                cli_terminal_ac(ad, mcp_ad="composio")
+                giris_betikleri.append(KOK / f"composio-giris-{ad}.ps1")
+        finally:
+            globals()["cli_bul"] = gercek_bul
     finally:
         subprocess.Popen = gercek_popen
+    if os.name == "nt":  # betikler çalıştırılmaz, yalnız PowerShell'in kendi ayrıştırıcısından geçirilir
+        denet = ("$h=$null;$t=$null;foreach($p in @(" + ",".join(terminal_oturum.ps_tirnak(p) for p in giris_betikleri) + ")){"
+                 "[void][System.Management.Automation.Language.Parser]::ParseFile($p,[ref]$t,[ref]$h);"
+                 "if($h.Count){exit 1};if(-not ($t|?{$_.Value -like 'C:\\Ali*.exe'})){exit 2}}")
+        assert subprocess.run(_ps_cmd(denet), capture_output=True, timeout=60).returncode == 0, "giriş betiği PowerShell'de açılmıyor"
     # MCP komutu zaman aşımı: istisna değil, okunur hata (eski kod TimeoutExpired fırlatıp tüm isteği düşürüyordu)
     ok, msg = _komut_calistir([sys.executable, "-c", "import time; time.sleep(5)"], 1)
     assert not ok and "yanıt vermedi" in msg, (ok, msg)
